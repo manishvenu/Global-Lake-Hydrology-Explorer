@@ -8,7 +8,7 @@ import pytest
 from GLHE.CLAY import caveats as cv
 from GLHE.LIME.app import caveats_view, load_lake
 
-FIXTURE = Path(__file__).parents[1] / "LIME" / "fixtures" / "Fixture_Lake"
+FIXTURE = Path(__file__).parents[1] / "LIME" / "fixtures" / "999999_Fixture_Lake"
 
 
 @pytest.fixture(scope="module")

@@ -247,20 +247,20 @@ def convert_MVSeries_units(list_of_MVSeries, output_unit: Unit) -> list[MVSeries
     return list_of_MVSeries
 
 
-def setup_output_directory(lake_name: str) -> None:
+def setup_output_directory(folder_name: str) -> None:
     """Makes the output directory if it doesn't exist
 
     Parameters
     ----------
-    lake_name : str
-        The output directory to make
+    folder_name : str
+        The lake's folder inside LAKE_OUTPUT_FOLDER, "<HYLAK_ID>_<lake name>"
     """
     if not os.path.exists(
         GLHE.CLAY.globals.config["DIRECTORIES"]["LAKE_OUTPUT_FOLDER"]
     ):
         os.mkdir(GLHE.CLAY.globals.config["DIRECTORIES"]["LAKE_OUTPUT_FOLDER"])
     full_filepath = os.path.join(
-        GLHE.CLAY.globals.config["DIRECTORIES"]["LAKE_OUTPUT_FOLDER"], lake_name
+        GLHE.CLAY.globals.config["DIRECTORIES"]["LAKE_OUTPUT_FOLDER"], folder_name
     )
     if not os.path.exists(full_filepath):
         os.mkdir(full_filepath)

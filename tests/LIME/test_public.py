@@ -10,7 +10,7 @@ from GLHE.LIME import app as lime_app
 from GLHE.LIME import jobs, public
 
 FIXTURES = Path(__file__).parent / "fixtures"
-FIXTURE = FIXTURES / "Fixture_Lake"
+FIXTURE = FIXTURES / "999999_Fixture_Lake"
 
 
 @pytest.fixture

@@ -7,7 +7,7 @@ does this with ``GLHE_PUBLIC=1 deploy/run.sh``). Then:
 * a run is stopped after ``GLHE_MAX_RUN_MINUTES`` (default 45);
 * lakes larger than ``GLHE_MAX_LAKE_AREA_KM2`` (default 10,000 km²), or whose
   size is unknown, cannot be run (prebuild those yourself in private mode);
-* a lake that was already processed opens from its results; it is not rerun;
+* a lake that was already processed opens from its results; it is not rerun (a partial run, with a product missing, can be rerun);
 * each visitor may start one run every ``GLHE_COOLDOWN_MINUTES`` (default 10);
 * only the visitor who started a run can cancel it;
 * the Panel ``/admin`` page is off (see deploy/Containerfile).
