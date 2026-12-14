@@ -141,10 +141,10 @@ class GLEAM(data_access_parent_class.DataAccess):
 
         # Clip to lake bounding box (GLEAM uses -180..180 longitudes)
         try:
-            ds = lake_extraction.subset_box(ds, polygon, 1, long_type_180=True)
+            ds = lake_extraction.subset_box(ds, polygon, 1)
         except (ValueError, KeyError):
             self.logger.warning("GLEAM subset failed — trying with buffered polygon")
-            ds = lake_extraction.subset_box(ds, polygon.buffer(0.5), 0, long_type_180=True)
+            ds = lake_extraction.subset_box(ds, polygon.buffer(0.5), 0)
 
         # Resample to monthly if data is daily or sub-monthly
         time_step = pd.infer_freq(pd.DatetimeIndex(ds.time.values[:24]))
