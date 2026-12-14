@@ -87,7 +87,7 @@ podman create --name "$NAME" \
   --memory "$MEMORY" --pids-limit 512 \
   -p "127.0.0.1:$PORT:5006" \
   -v "$DATA:/data:rw,Z" \
-  -v "$DATA/LocalData:/app/GLHE/CLAY/LocalData:rw,Z" \
+  -v "$DATA/LocalData:/app/GLHE/CLAY/LocalData:ro,Z" \
   "${secret_args[@]}" \
   "${tile_args[@]}" \
   "${data_args[@]}" \

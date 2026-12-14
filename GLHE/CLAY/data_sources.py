@@ -12,8 +12,7 @@ They are tried in this order:
 
 1. **this machine**: the copy under ``GLHE/CLAY/LocalData/`` (each caller
    says where; e.g. ``LocalData/zarr/ERA5.zarr``);
-2. **the GLHE data server**: ``https://glhe.venumuddula.com/<relative path>``
-   (set ``GLHE_DATA_URL`` to use another server, or to ``""`` to skip it);
+2. **a data server**, only if ``GLHE_DATA_URL`` is set (``<server>/<relative path>``);
 3. **S3**: ``s3://glhe/<relative path>``, read anonymously. Kept as a fallback
    in case the data is put back on S3.
 
@@ -30,7 +29,7 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 SERVER_ENV = "GLHE_DATA_URL"
-DEFAULT_SERVER = "https://glhe.venumuddula.com"
+DEFAULT_SERVER = ""  # no server by default; set GLHE_DATA_URL to use one
 S3_BUCKET = "glhe"
 
 #: How long (seconds) to remember whether the server has a file.
