@@ -20,7 +20,7 @@ def test_catalog_finds_fixture_lake():
     assert "Fixture_Lake" in names
     lake = lakes[names.index("Fixture_Lake")]
     assert lake["hylak_id"] == 999999
-    assert Path(lake["output_dir"]) == (FIXTURES / "Fixture_Lake").resolve()
+    assert Path(lake["output_dir"]) == (FIXTURES / "999999_Fixture_Lake").resolve()
 
 
 def test_catalog_skips_broken_folders(tmp_path):
@@ -34,9 +34,40 @@ def test_catalog_skips_broken_folders(tmp_path):
             "name": "A",
             "hylak_id": None,
             "output_dir": str((tmp_path / "A_Lake").resolve()),
+            "complete": False,
         }
     ]
     assert catalog.list_processed_lakes(tmp_path / "missing") == []
+
+
+def test_catalog_complete_only_if_every_product_loaded(tmp_path):
+    def lake(folder, products):
+        (tmp_path / folder).mkdir()
+        config = {"LAKE_NAME": folder, "HYLAK_ID": 1}
+        if products is not None:
+            (tmp_path / folder / "x_data_products.json").write_text(
+                json.dumps(products)
+            )
+            config["DATA_PRODUCTS_CONFIG"] = "/old/abs/path/x_data_products.json"
+        (tmp_path / folder / "config.json").write_text(json.dumps(config))
+
+    lake("all_ok", {"A": {"run_on_start": True, "loaded": True}})
+    lake(
+        "partial",
+        {
+            "A": {"run_on_start": True, "loaded": True},
+            "B": {"run_on_start": True, "loaded": False},
+        },
+    )
+    lake("off_product_ignored", {"A": {"run_on_start": False, "loaded": False}})
+    lake("no_record", None)
+    done = {e["name"]: e["complete"] for e in catalog.list_processed_lakes(tmp_path)}
+    assert done == {
+        "all_ok": True,
+        "partial": False,
+        "off_product_ignored": True,
+        "no_record": False,
+    }
 
 
 @pytest.fixture

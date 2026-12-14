@@ -40,7 +40,7 @@ from shapely.geometry import Point, Polygon
 
 LAKE = "Fixture_Lake"
 HYLAK_ID = 999999
-OUT = Path(__file__).parent / LAKE
+OUT = Path(__file__).parent / f"{HYLAK_ID}_{LAKE}"  # CLAY: <HYLAK_ID>_<name>
 BOUNDS = (-112.9, 40.7, -111.9, 41.7)  # lon_min, lat_min, lon_max, lat_max
 GRID_DATE = pd.Timestamp("2000-01-01")
 rng = np.random.default_rng(42)
@@ -145,12 +145,20 @@ def main() -> None:
             for tif in write_geotiffs(Path(tmp)):
                 zf.write(tif, tif.name)
 
+    products_name = f"{LAKE}_data_products.json"
+    with open(OUT / products_name, "w") as f:
+        # CLAY's per-product record; a lake is "processed" if all loaded
+        json.dump(
+            {"ERA5_Land": {"run_on_start": True, "loaded": True}}, f, indent=4
+        )
+
     config = {
         # CLAY writes an absolute path here; "." keeps the fixture portable.
         "CLAY_OUTPUT_FOLDER_LOCATION": ".",
         "LAKE_NAME": LAKE,
         "HYLAK_ID": HYLAK_ID,
         "SERIES_DATA": csv_name,
+        "DATA_PRODUCTS_CONFIG": products_name,
         "GRIDDED_DATA_FOLDER": zip_name,
         "NWM_LAKE_POINT_SHAPEFILENAME": nwm_name,
     }
