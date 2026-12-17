@@ -1,6 +1,7 @@
 """Tests for the LIME page (GLHE/LIME/app.py), without a browser."""
 
 import sys
+import types
 from pathlib import Path
 
 import panel as pn
@@ -77,6 +78,10 @@ def test_search_then_choose_a_result(monkeypatch):
     monkeypatch.setattr(lime_app.hydrolakes, "available", lambda src=None: True)
     monkeypatch.setattr(lime_app.hydrolakes, "search", lambda text, limit=8: hits)
     monkeypatch.setattr(lime_app.hydrolakes, "get_lake", lambda i: None)
+    # the area shown (and used for the public size cap) comes from the server's
+    # own HydroLAKES index, not from whatever the picker passed in
+    index = types.SimpleNamespace(info=lambda i: hits[0] if i == 67 else None)
+    monkeypatch.setattr(lime_app.hydrolakes, "lake_index", lambda src=None: index)
     page = make_page()
     page.search.value = "great"
     page.on_search()

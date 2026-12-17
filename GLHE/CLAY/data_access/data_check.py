@@ -77,13 +77,12 @@ def check_data_and_download_missing_data_or_files() -> None:
 def download_for_offline() -> None:
     """No longer supported: the S3 bucket is empty.
 
-    Input data now lives on the GLHE data server and in ``LocalData/``. To set up
-    a local copy, follow docs/source/rebuild_localdata.md.
+    Input data lives in ``LocalData/``. To set up a local copy, follow
+    docs/source/rebuild_localdata.md.
     """
     raise RuntimeError(
         "download_for_offline() no longer works: the s3://glhe bucket is empty. "
-        "Build LocalData/ yourself by following docs/source/rebuild_localdata.md "
-        "(CLAY otherwise reads from the GLHE data server)."
+        "Build LocalData/ yourself by following docs/source/rebuild_localdata.md."
     )
 
 

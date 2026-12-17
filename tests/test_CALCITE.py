@@ -1,3 +1,5 @@
+import pytest
+
 from GLHE.CALCITE import pubsub, events
 
 
@@ -18,6 +20,11 @@ class TestPubSub:
 
 
 class TestUnsubscribe:
+    @pytest.fixture(autouse=True)
+    def _fresh_bus(self, monkeypatch):
+        # EventBus.topics is class-level: other tests' subscribers would fire here
+        monkeypatch.setattr(pubsub.EventBus, "topics", {})
+
     def test_unsubscribe_removes_subscription(self):
         received = []
         sub = pubsub.EventBus.Subscribe(
