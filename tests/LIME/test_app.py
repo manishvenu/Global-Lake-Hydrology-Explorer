@@ -112,6 +112,26 @@ def test_run_clay_then_open_the_result(wait):
     assert page.lake is not None and page.lake["name"] == "Fixture_Lake"
 
 
+def test_url_output_dir_must_be_inside_the_lake_root(tmp_path):
+    assert lime_app.folder_in_root(FIXTURE, FIXTURES) == FIXTURE.resolve()
+    assert lime_app.folder_in_root(tmp_path, FIXTURES) is None
+    assert lime_app.folder_in_root(FIXTURES / ".." / "..", FIXTURES) is None
+    assert lime_app.folder_in_root("<img src=x onerror=alert(1)>", FIXTURES) is None
+
+
+def test_lake_area_comes_from_hydrolakes(monkeypatch):
+    class Index:
+        def info(self, hylak_id):
+            return {"area_km2": 12.5} if hylak_id == 7 else None
+
+    monkeypatch.setattr(lime_app.hydrolakes, "available", lambda: True)
+    monkeypatch.setattr(lime_app.hydrolakes, "lake_index", lambda: Index())
+    assert lime_app.lake_area_km2(7) == 12.5
+    assert lime_app.lake_area_km2(8) is None
+    monkeypatch.setattr(lime_app.hydrolakes, "available", lambda: False)
+    assert lime_app.lake_area_km2(7) is None
+
+
 def test_tiles_url_from_environment(monkeypatch):
     monkeypatch.setenv("GLHE_LAKE_TILES_URL", "/tiles/lakes.pmtiles")
     assert make_page().globe.lake_tiles_url == "/tiles/lakes.pmtiles"

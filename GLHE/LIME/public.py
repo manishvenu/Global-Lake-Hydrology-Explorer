@@ -18,6 +18,7 @@ CLAY still runs one lake at a time for the whole server, as in private mode.
 from __future__ import annotations
 
 import os
+import re
 import time
 
 import panel as pn
@@ -28,6 +29,22 @@ def _env_float(name: str, default: float) -> float:
         return float(os.environ.get(name, default))
     except ValueError:
         return default
+
+
+_SECRET_PARAM = re.compile(
+    r"(?i)\b(api[_-]?key|key|token|password|passwd|secret)=[^&\s'\"]+"
+)
+_SECRET_ENV = re.compile(r"(?i)(key|token|password|passwd|secret)")
+
+
+def redact(text: str) -> str:
+    """``text`` with secrets hidden: ``api_key=...``-style values and the value of
+    any secret-looking environment variable. Applied to the log shown to visitors."""
+    text = _SECRET_PARAM.sub(r"\1=***", text)
+    for name, value in os.environ.items():
+        if len(value) >= 6 and _SECRET_ENV.search(name):
+            text = text.replace(value, "***")
+    return text
 
 
 def enabled() -> bool:
