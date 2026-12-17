@@ -2,6 +2,9 @@ import logging
 import os
 from json import loads
 
+import numpy as np
+import shapely
+import shapely.affinity
 import xarray as xr
 from shapely.geometry import shape, Polygon
 import GLHE.CLAY.globals
@@ -9,7 +12,6 @@ from GLHE.CLAY import hydrolakes
 from pathlib import Path
 import os
 
-os.environ["AWS_NO_SIGN_REQUEST"] = "YES"
 logger = logging.getLogger(__name__)
 
 
@@ -34,12 +36,12 @@ class LakeExtraction:
     def create_logger(self) -> None:
         """Creates a logger"""
         self.logger = logging.getLogger(self.__class__.__name__)
+        log_dir = os.path.join(
+            GLHE.CLAY.globals.config["DIRECTORIES"]["TEMP_DIRECTORY"], "logging"
+        )
+        os.makedirs(log_dir, exist_ok=True)  # a fresh checkout has no .temp/
         fh = logging.FileHandler(
-            os.path.join(
-                GLHE.CLAY.globals.config["DIRECTORIES"]["TEMP_DIRECTORY"],
-                "logging",
-                self.__class__.__name__ + "_driver.log",
-            )
+            os.path.join(log_dir, self.__class__.__name__ + "_driver.log")
         )
         fh.setLevel(logging.INFO)
         formatter = logging.Formatter(
@@ -109,11 +111,16 @@ def extract_watershed_of_lake(polygon: Polygon) -> Polygon:
     return None
 
 
-def subset_box(da: xr.Dataset, poly: Polygon, pad=1, long_type_180=False) -> xr.Dataset:
+def subset_box(da: xr.Dataset, poly: Polygon, pad=1) -> xr.Dataset:
     """FROM ONLINE SOURCE!!!!! Subset an xarray object to the smallest box including the polygon.
     Assuming the polygon is defined as lon/lat and that those are variables in da.
     A mask if first constructed for all grid centers falling within the bounds of the polygon,
-    then a padding of {pad} cells is added around it to be sure all points are included.
+    widened by half a cell (so every cell that overlaps the lake is kept, even for a
+    lake smaller than one cell), then a padding of {pad} cells is added around it.
+
+    The polygon is in [-180,180]. The grid may be in [-180,180] or [0,360]; the polygon
+    bounds are converted to the grid's convention, including boxes that cross 0 on a
+    [0,360] grid (or 180 on a [-180,180] grid).
 
     Parameters
     ----------
@@ -123,8 +130,6 @@ def subset_box(da: xr.Dataset, poly: Polygon, pad=1, long_type_180=False) -> xr.
         The polygon to use for subsetting
     pad : int
         The number of cells to add around the polygon
-    long_type_180 : bool
-        Should we convert from [-180,180] to [0,360]
     Returns
     -------
     xr.Dataset
@@ -139,25 +144,26 @@ def subset_box(da: xr.Dataset, poly: Polygon, pad=1, long_type_180=False) -> xr.
     else:
         min_lon, min_lat, max_lon, max_lat = poly.bounds
 
-    ## Change from [-180,180] to [0,360] ##
-    if long_type_180:
-        min_lon = min_lon + 360
-        max_lon = max_lon + 360
+    ## Widen by half a cell: a cell overlaps the lake if its centre is that close ##
+    half_lon, half_lat = grid_spacing(da.lon) / 2, grid_spacing(da.lat) / 2
+    min_lon, max_lon = min_lon - half_lon, max_lon + half_lon
+    min_lat, max_lat = min_lat - half_lat, max_lat + half_lat
 
-    mask = (
-        (da.lon >= min_lon)
-        & (da.lon <= max_lon)
-        & (da.lat >= min_lat)
-        & (da.lat <= max_lat)
-    )
+    ## Put the polygon bounds in the grid's longitude convention ##
+    if float(da.lon.max()) > 180:  # [0,360] grid
+        min_lon, max_lon = min_lon % 360, max_lon % 360
+    else:  # [-180,180] grid
+        min_lon, max_lon = (min_lon + 180) % 360 - 180, (max_lon + 180) % 360 - 180
+
+    if min_lon <= max_lon:
+        lon_mask = (da.lon >= min_lon) & (da.lon <= max_lon)
+    else:  # the box crosses the grid's longitude seam
+        lon_mask = (da.lon >= min_lon) | (da.lon <= max_lon)
+    mask = lon_mask & (da.lat >= min_lat) & (da.lat <= max_lat)
 
     if mask.sum() == 0:
         raise ValueError(
-            (
-                "The returned mask is empty. Either the polygons do not overlap with "
-                "the grid or they are too small. In the latter case, try adding a "
-                "buffer: subset_box(da, poly.buffer(0.5))."
-            )
+            "The returned mask is empty: the lake does not overlap the grid."
         )
 
     for dim in dims:
@@ -166,6 +172,71 @@ def subset_box(da: xr.Dataset, poly: Polygon, pad=1, long_type_180=False) -> xr.
         "Subsetted the dataset {} to lake area".format(da.attrs["product_name"])
     )
     return da.where(mask.astype(int), drop=True)
+
+
+#: Kilometres per degree of latitude (mean Earth radius 6371.0088 km).
+KM_PER_DEGREE = 6371.0088 * np.pi / 180
+
+
+def grid_spacing(coord: xr.DataArray) -> float:
+    """Cell size (degrees) of a regular 1-D lat or lon coordinate."""
+    values = np.unique(np.asarray(coord, dtype=float))
+    if values.size < 2:
+        raise ValueError("Need two {} values to know the cell size".format(coord.name))
+    return float(np.median(np.diff(values)))
+
+
+def cell_overlap_weights(da: xr.Dataset, poly: Polygon) -> xr.DataArray:
+    """Area of the lake inside each grid cell (km2), as a (lat, lon) DataArray.
+
+    Each cell is the box of one grid spacing around its centre (a regular grid is
+    assumed). Its weight is the area of (cell & lake polygon) in square degrees,
+    times cos(latitude) of that piece, in km2. Cells outside the lake get 0, shore
+    cells their share, and a lake smaller than one cell gets the cell(s) it
+    overlaps. ``attrs["lake_area_km2"]`` is the whole lake's area on the same
+    scale, including any part that no cell covers.
+
+    The polygon is in [-180,180]; the grid may be in [-180,180] or [0,360].
+
+    Parameters
+    ----------
+    da : xr.Dataset
+        The (subsetted) dataset, with 1-D lat and lon coordinates
+    poly : Polygon
+        The lake polygon
+    Returns
+    -------
+    xr.DataArray
+        km2 of lake in each cell, on da's lat and lon
+    """
+    dlon, dlat = grid_spacing(da.lon), grid_spacing(da.lat)
+    lon, lat = np.meshgrid((da.lon.values + 180) % 360 - 180, da.lat.values)
+    cells = shapely.box(lon - dlon / 2, lat - dlat / 2, lon + dlon / 2, lat + dlat / 2)
+    overlap = np.zeros(cells.shape)  # square degrees of lake in each cell
+    weights = np.zeros(cells.shape)  # the same, times cos(latitude)
+    shifts = [0]  # cells reaching past -180 (180) also meet the lake moved -360 (+360)
+    if (lon - dlon / 2).min() < -180:
+        shifts.append(-360)
+    if (lon + dlon / 2).max() > 180:
+        shifts.append(360)
+    for shift in shifts:
+        lake = shapely.affinity.translate(poly, xoff=shift)
+        # cut the lake into one strip per grid row first: much faster for big lakes
+        rows = shapely.box(-540, lat[:, :1] - dlat / 2, 540, lat[:, :1] + dlat / 2)
+        pieces = shapely.intersection(cells, shapely.intersection(lake, rows))
+        area = shapely.area(pieces)
+        bounds = shapely.bounds(pieces)  # NaN where the lake misses the cell
+        piece_lat = np.nan_to_num((bounds[..., 1] + bounds[..., 3]) / 2)
+        overlap += area
+        weights += area * np.cos(np.radians(piece_lat))
+    off_grid = max(poly.area - overlap.sum(), 0.0)  # lake area that no cell covers
+    lake_area = weights.sum() + off_grid * np.cos(np.radians(poly.centroid.y))
+    return xr.DataArray(
+        weights * KM_PER_DEGREE**2,
+        coords={"lat": da.lat.values, "lon": da.lon.values},
+        dims=("lat", "lon"),
+        attrs={"units": "km2", "lake_area_km2": float(lake_area * KM_PER_DEGREE**2)},
+    )
 
 
 if __name__ == "__main__":

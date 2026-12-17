@@ -26,6 +26,8 @@ class TestDataAccessInitialization:
         assert gridded_product.GriddedProduct(spec).verify_inputs() == True
 
 
+@pytest.mark.slow
+@pytest.mark.network  # needs HydroLAKES and the product data
 class TestERA5Land:
 
     lake_polygon: shapely.geometry.Polygon
@@ -56,6 +58,8 @@ class TestERA5Land:
         assert era5_data != None
 
 
+@pytest.mark.slow
+@pytest.mark.network  # needs HydroLAKES and the product data
 class TestNWM:
 
     lake_polygon: shapely.geometry.Polygon

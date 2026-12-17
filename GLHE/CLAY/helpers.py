@@ -33,6 +33,9 @@ class MVSeries:
         the name of the variable
     xarray_dataarray : xr.Dataset
         the original xarray dataset - this might be bad
+    spatial_average : dict or None
+        for a gridded product averaged over the lake, the cells used and the share of
+        the lake's area they cover ({"cells": int, "lake_fraction": float})
 
     Methods
     -------
@@ -46,6 +49,7 @@ class MVSeries:
     product_name: str
     variable_name: str
     xarray_dataarray: xr.DataArray
+    spatial_average: dict = None
 
     def __init__(
         self,
@@ -247,28 +251,28 @@ def convert_MVSeries_units(list_of_MVSeries, output_unit: Unit) -> list[MVSeries
     return list_of_MVSeries
 
 
-def setup_output_directory(lake_name: str) -> None:
+def setup_output_directory(folder_name: str) -> None:
     """Makes the output directory if it doesn't exist
 
     Parameters
     ----------
-    lake_name : str
-        The output directory to make
+    folder_name : str
+        The lake's folder inside LAKE_OUTPUT_FOLDER, "<HYLAK_ID>_<lake name>"
     """
     if not os.path.exists(
         GLHE.CLAY.globals.config["DIRECTORIES"]["LAKE_OUTPUT_FOLDER"]
     ):
         os.mkdir(GLHE.CLAY.globals.config["DIRECTORIES"]["LAKE_OUTPUT_FOLDER"])
     full_filepath = os.path.join(
-        GLHE.CLAY.globals.config["DIRECTORIES"]["LAKE_OUTPUT_FOLDER"], lake_name
+        GLHE.CLAY.globals.config["DIRECTORIES"]["LAKE_OUTPUT_FOLDER"], folder_name
     )
     if not os.path.exists(full_filepath):
         os.mkdir(full_filepath)
-        os.mkdir(full_filepath + "/save_files")
         logger.info("Made the output directory {}".format(full_filepath))
+    os.makedirs(os.path.join(full_filepath, "save_files"), exist_ok=True)
     GLHE.CLAY.globals.config["DIRECTORIES"]["OUTPUT_DIRECTORY"] = full_filepath
     GLHE.CLAY.globals.config["DIRECTORIES"]["OUTPUT_DIRECTORY_SAVE_FILES"] = (
-        os.path.join(full_filepath, "/save_files")
+        os.path.join(full_filepath, "save_files")
     )
     if GLHE.CLAY.globals.config["LAKE_NAME"] == None:
         logger.warning("There is no lake name set! Don't forget to set that!")

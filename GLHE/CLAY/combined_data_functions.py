@@ -1,3 +1,4 @@
+import os
 import zipfile
 import logging
 import matplotlib.pyplot as plt
@@ -7,6 +8,7 @@ import rasterio
 import snakemd
 import json
 import GLHE.CLAY.globals
+from GLHE.CLAY import attribution
 from GLHE.CLAY.globals import SLC_MAPPING_REVERSE_UNITS, SLC_MAPPING_REVERSE_NAMES
 from GLHE.CLAY.helpers import MVSeries, clean_up_specific_temporary_files
 from GLHE.CALCITE import pubsub, events
@@ -142,6 +144,19 @@ def output_all_compiled_data_to_csv(filename: str, dataset: pd.DataFrame) -> Non
     )
 
 
+def north_up_grid(variable):
+    """
+    A gridded xr.DataArray (lat/lon cell centres) in GeoTIFF row and column order:
+    latitude descending, so row 0 is the northern row, and longitude ascending in
+    -180..180 (0..360 if the grid crosses the antimeridian, so columns stay contiguous)
+    """
+    lon = (variable.lon + 180) % 360 - 180
+    if float(lon.max() - lon.min()) > 180:  # crosses the antimeridian
+        lon = variable.lon % 360
+    variable = variable.assign_coords(lon=lon).sortby("lon")
+    return variable.sortby("lat", ascending=False)
+
+
 def present_mv_series_as_geospatial_at_date_time(
     date: pd.Timestamp, *dss: MVSeries
 ) -> None:
@@ -160,9 +175,9 @@ def present_mv_series_as_geospatial_at_date_time(
     input_files = []
     input_filenames = []
     for counter, mvs in enumerate(dss):
-        variable = mvs.xarray_dataarray
-        lat = variable["lat"].values
-        lon = variable["lon"].values
+        variable = north_up_grid(mvs.xarray_dataarray)
+        lat = variable["lat"].values.astype(float)
+        lon = variable["lon"].values.astype(float)
         filename = (
             mvs.single_letter_code
             + "_"
@@ -178,6 +193,10 @@ def present_mv_series_as_geospatial_at_date_time(
         input_filenames.append(filename)
         width = len(lon)
         height = len(lat)
+        # The coordinates are cell centres: the edges are half a cell beyond them
+        dx = (lon[-1] - lon[0]) / (width - 1) if width > 1 else None
+        dy = (lat[0] - lat[-1]) / (height - 1) if height > 1 else None
+        dx, dy = dx or dy, dy or dx  # a single column or row takes the other's size
 
         try:
             nearest_idx = list(variable.time.values).index(
@@ -198,11 +217,11 @@ def present_mv_series_as_geospatial_at_date_time(
             count=1,
             dtype=variable.dtype,
             crs="EPSG:4326",
-            transform=rasterio.transform.from_bounds(
-                lon.min(), lat.min(), lon.max(), lat.max(), width, height
+            transform=rasterio.transform.from_origin(
+                lon[0] - dx / 2, lat[0] + dy / 2, dx, dy
             ),
         ) as dst:
-            dst.write(variable[nearest_idx], 1)
+            dst.write(variable[nearest_idx].transpose("lat", "lon").values, 1)
 
     zip_file = (
         GLHE.CLAY.globals.config["DIRECTORIES"]["OUTPUT_DIRECTORY"]
@@ -368,14 +387,25 @@ def write_and_output_LIME_CONFIG(config_information: dict, hylak_id: int) -> Non
     with open(CONFIG_Name, "w") as fp:
         json.dump(ribbit, fp)
     logger.info("Wrote CONFIG file to: " + CONFIG_Name)
+    attribution_name = os.path.join(os.path.dirname(CONFIG_Name), "ATTRIBUTION.txt")
+    with open(attribution_name, "w", encoding="utf-8") as fp:
+        fp.write(attribution.attribution_text())
     return
+
+
+MIN_TREND_YEARS = 10
 
 
 def compute_trend_statistics(dataset: pd.DataFrame) -> None:
     """Mann-Kendall trend test and Sen's slope for every data column.
 
+    Trends are computed on calendar-year means of complete years only (all 12
+    months present), so the seasonal cycle and gaps don't leak into the trend.
+    ``sen_slope_per_year`` is in the column's own unit per year (e.g. mm/month
+    per year for a monthly precipitation column).  Columns with fewer than
+    ``MIN_TREND_YEARS`` complete years are skipped.
+
     Writes {lake}_trend_stats.csv to the output directory.  Requires scipy.
-    Columns with fewer than 10 valid observations are skipped.
     """
     try:
         from scipy import stats
@@ -386,21 +416,24 @@ def compute_trend_statistics(dataset: pd.DataFrame) -> None:
     rows = []
     for col in dataset.columns:
         series = dataset[col].dropna()
-        if len(series) < 10:
+        months_per_year = series.groupby(series.index.year).count()
+        complete_years = months_per_year[months_per_year == 12].index
+        annual = series[series.index.year.isin(complete_years)]
+        annual = annual.groupby(annual.index.year).mean()
+        if len(annual) < MIN_TREND_YEARS:
             continue
-        x = np.arange(len(series))
-        tau, p_value = stats.kendalltau(x, series.values)
-        slope, intercept, _, _ = stats.theilslopes(series.values, x)
+        years = annual.index.to_numpy(dtype=float)
+        tau, p_value = stats.kendalltau(years, annual.values)
+        slope, intercept, _, _ = stats.theilslopes(annual.values, years)
         rows.append(
             {
                 "variable": col,
-                "n_months": len(series),
+                "n_years": len(annual),
                 "mann_kendall_tau": round(float(tau), 4),
                 "p_value": round(float(p_value), 4),
                 "significant_at_0.05": bool(p_value < 0.05),
                 "trend_direction": "increasing" if tau > 0 else "decreasing",
-                "sen_slope_per_month": round(float(slope), 6),
-                "sen_slope_per_year": round(float(slope) * 12, 4),
+                "sen_slope_per_year": round(float(slope), 6),
             }
         )
 
@@ -423,7 +456,7 @@ def compute_trend_statistics(dataset: pd.DataFrame) -> None:
             GLHE.CLAY.globals.config["LAKE_NAME"] + "_trend_stats.csv",
             out_path,
             ".csv",
-            "Mann-Kendall trend test and Sen's slope for each data variable",
+            "Mann-Kendall trend test and Sen's slope on annual means, per data variable",
             events.TypeOfFileLIME.TREND_STATS_DATA,
         ),
     )
@@ -434,7 +467,8 @@ def compute_water_balance(dataset: pd.DataFrame) -> None:
 
     Computes:
       - P_mean_mm_month    — ensemble mean of all precipitation products
-      - E_mean_mm_month    — ensemble mean of all evaporation products
+      - E_mean_mm_month    — ensemble mean of all actual evaporation products
+        (potential ET, e.g. e.CRUTS-PET, is a different quantity and is left out)
       - P_minus_E_mm_month — net atmospheric water input to the lake surface
       - Inflow_mean_m3_month — ensemble mean of river inflow (where available)
       - Water_Level_mean_m  — ensemble mean of water surface elevation (where available)
@@ -444,7 +478,8 @@ def compute_water_balance(dataset: pd.DataFrame) -> None:
     available in this pipeline — the two quantities are reported separately.
     """
     p_cols = [c for c in dataset.columns if c.startswith("p.")]
-    e_cols = [c for c in dataset.columns if c.startswith("e.")]
+    pet = GLHE.CLAY.globals.POTENTIAL_ET_SUFFIX  # potential ET is not E
+    e_cols = [c for c in dataset.columns if c.startswith("e.") and not c.endswith(pet)]
     i_cols = [c for c in dataset.columns if c.startswith("i.")]
     l_cols = [c for c in dataset.columns if c.startswith("l.")]
 

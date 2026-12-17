@@ -93,7 +93,7 @@ class GLEAM(data_access_parent_class.DataAccess):
 
         var_name = [v for v in dataset.data_vars][0]
         (evap_ds,) = xarray_helpers.spatially_average_xarray_dataset_and_convert(
-            dataset, var_name
+            dataset, polygon, var_name
         )
         # Force SLC to "e" regardless of variable name
         evap_ds.single_letter_code = "e"
@@ -140,26 +140,39 @@ class GLEAM(data_access_parent_class.DataAccess):
         ds = xarray_helpers.fix_lat_long_names_in_xarray_dataset(ds)
 
         # Clip to lake bounding box (GLEAM uses -180..180 longitudes)
-        try:
-            ds = lake_extraction.subset_box(ds, polygon, 1, long_type_180=True)
-        except (ValueError, KeyError):
-            self.logger.warning("GLEAM subset failed — trying with buffered polygon")
-            ds = lake_extraction.subset_box(ds, polygon.buffer(0.5), 0, long_type_180=True)
+        ds = lake_extraction.subset_box(ds, polygon, 1)
 
         # Resample to monthly if data is daily or sub-monthly
         time_step = pd.infer_freq(pd.DatetimeIndex(ds.time.values[:24]))
-        if time_step is not None and time_step.startswith(("D", "H", "T")):
+        was_sub_monthly = time_step is not None and time_step.startswith(
+            ("D", "H", "T")
+        )
+        # resample() drops attributes, so read the units first
+        units = str(ds[var_name].attrs.get("units", "")).lower().replace(" ", "")
+        if was_sub_monthly:
             ds = ds.resample(time="MS").mean()
 
-        # GLEAM units are mm/day; convert to mm/month
-        if "units" not in ds[var_name].attrs or ds[var_name].attrs.get("units", "").startswith("mm"):
-            ds[var_name].attrs["units"] = "mm/day"
+        # Work out the time unit: daily GLEAM files are mm/day, monthly ones mm/month
+        if "month" in units or "mon-1" in units:
+            per_day = False
+        elif "day" in units or "d-1" in units or units.endswith("/d"):
+            per_day = True
+        elif not units and was_sub_monthly:
+            self.logger.warning("GLEAM has no units; assuming mm/day (daily data)")
+            per_day = True
+        else:
+            raise ValueError(
+                f"GLEAM units {units!r} are ambiguous (expected mm/day or mm/month); "
+                "skipping GLEAM rather than guessing the time unit"
+            )
+
+        if per_day:
             days_in_month = np.array(
                 [monthrange(int(t.dt.year), int(t.dt.month))[1] for t in ds.time],
                 dtype=float,
             )
             ds[var_name] = ds[var_name] * xr.DataArray(days_in_month, dims=["time"])
-            ds[var_name].attrs["units"] = "mm/month"
+        ds[var_name].attrs["units"] = "mm/month"
 
         helpers.pickle_var(ds, "GLEAM")
         return ds

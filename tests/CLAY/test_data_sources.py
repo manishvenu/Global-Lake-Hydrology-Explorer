@@ -92,9 +92,7 @@ def small_zarr(path):
 # ------------------------------------------------------------------ urls
 def test_server_url_default_override_and_off(monkeypatch):
     monkeypatch.delenv(data_sources.SERVER_ENV, raising=False)
-    assert data_sources.server_url("zarr/ERA5.zarr") == (
-        "https://glhe.venumuddula.com/zarr/ERA5.zarr"
-    )
+    assert data_sources.server_url("zarr/ERA5.zarr") is None
     monkeypatch.setenv(data_sources.SERVER_ENV, "http://example.org/")
     assert data_sources.server_url("a/b") == "http://example.org/a/b"
     monkeypatch.setenv(data_sources.SERVER_ENV, "")

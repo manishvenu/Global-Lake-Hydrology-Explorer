@@ -51,7 +51,7 @@ panel serve GLHE/LIME/app.py --show                       # local
 
 See `sample_script.py` for the canonical example. The first run downloads data; subsequent runs use local cache (pickle files in the output directory).
 
-**First-run data**: The code uses AWS S3 by default. Call `GLHE.CLAY.data_access.data_check.download_for_offline()` once to cache everything locally for offline use.
+**Input data**: GLHE does not distribute its data: there is no public data server and the S3 bucket is empty. Build `GLHE/CLAY/LocalData/` yourself with the recipe in `docs/source/rebuild_localdata.md` (sources, licences, credit lines, converter commands).
 
 **DAHITI API key**: DAHITI water level data requires a free account at https://dahiti.dgfi.tum.de/en/. Set `DAHITI_API_KEY` (v2) or `DAHITI_USERNAME` + `DAHITI_PASSWORD` (v1) before running. Without credentials CLAY skips DAHITI and continues with ERA5-Land, CRU TS, and NWM.
 
@@ -101,12 +101,12 @@ LIME (panel serve GLHE/LIME/app.py, or GLHE.LIME.app.serve(output_dir))
 **LIME** (`GLHE/LIME/`) is deliberately barebones: plain Panel widgets, default styling, no custom CSS or themes. Keep it that way. The only JavaScript is `globe.js`.
 - `app.py` holds the whole page: `load_lake(folder)` reads a CLAY output folder into a dict, `series_view`/`caveats_view`/`table_view` turn it into tabs, and `class Lime` owns the widgets and callbacks. `build_app()` builds a page; `app.serve(output_dir)` serves it from Python.
 - CLAY runs in a subprocess, one job per server (kept in `pn.state.cache`); each page polls it every second. `run_clay` prints `GLHE_OUTPUT_DIR=<path>` on success and the app loads that folder.
-- HydroLAKES is a GeoParquet file read by `GLHE/CLAY/hydrolakes.py` (shared by CLAY and LIME): a local copy in `LocalData/` if present, else the GLHE data server, else `s3://glhe/HydroLAKES/HydroLAKES_polys_v10.parquet`, fetching only the rows needed. Override with env `GLHE_HYDROLAKES`. Rebuild it from the shapefile with `data_access/aws_zarr_templates/hydrolakes_to_parquet.py`. No GDAL Python bindings are needed.
+- HydroLAKES is a GeoParquet file read by `GLHE/CLAY/hydrolakes.py` (shared by CLAY and LIME): a local copy in `LocalData/` if present, else the data server in `GLHE_DATA_URL` (if set), else `s3://glhe/HydroLAKES/HydroLAKES_polys_v10.parquet`, fetching only the rows needed. Override with env `GLHE_HYDROLAKES`. Rebuild it from the shapefile with `data_access/aws_zarr_templates/hydrolakes_to_parquet.py`. No GDAL Python bindings are needed.
 - Lake picker: the sidebar search box uses `hydrolakes.search()` (an in-memory index of every lake's ID, name, country and area, preloaded by `app.warm_hydrolakes()`). The globe draws every lake from vector tiles (`HydroLAKES_polys_v10.pmtiles`, built by `aws_zarr_templates/hydrolakes_to_pmtiles.py`, URL from env `GLHE_LAKE_TILES_URL`, `""` = off); clicking a tile lake sets `LakeGlobe.picked` and selects it. Outlines are fetched in the background (`app.in_background`).
-- Input data (HydroLAKES, `zarr/ERA5.zarr`, `zarr/CRUTS.zarr`) is read by `GLHE/CLAY/data_sources.py` from this machine (`LocalData/`), else the GLHE data server (`https://glhe.venumuddula.com/<path>`, served by the deploy), else S3 (`s3://glhe/<path>`); the relative path is the same on the server and in S3.
+- Input data (HydroLAKES, `zarr/ERA5.zarr`, `zarr/CRUTS.zarr`) is read by `GLHE/CLAY/data_sources.py` from this machine (`LocalData/`), else the data server in `GLHE_DATA_URL` (none by default), else S3 (`s3://glhe/<path>`); the relative path is the same on the server and in S3.
 - Caveats belong to CLAY: queryearth rule files in `GLHE/CLAY/caveat_rules/` (`era5-land.geojson` vendored from vizqueryearth, `glhe.geojson` our own), matched by `GLHE/CLAY/caveats.py`. CLAY writes `{lake}_caveats.json` (`CAVEATS_DATA`); LIME recomputes them with the same module so rule edits apply to lakes already run. See `caveat_rules/README.md` to add rules.
 - Public mode (`GLHE_PUBLIC=1`, `public.py`): run time limit, lake size cap, per-visitor cooldown, no reruns of processed lakes, cancel only by the starter, banner, no `/admin`. Deploy details in `deploy/README.md`.
-- Dev data: `tests/LIME/fixtures/Fixture_Lake` is a synthetic CLAY output (regenerate with `make_fixture.py`).
+- Dev data: `tests/LIME/fixtures/999999_Fixture_Lake` is a synthetic CLAY output (regenerate with `make_fixture.py`).
 
 **CALCITE pub/sub** — `OutputFileEvent` fires when CLAY writes a file; `DataProductRunEvent` fires per data product. The event bus is a singleton (`CALCITE/pubsub.py`). Subscribers register by event class name string.
 
@@ -154,8 +154,8 @@ CLAY writes all outputs to a per-lake directory under the configured output root
 | `GLHE/CLAY/data_access_config/input_data.json` | Source URLs / access methods per product |
 | `GLHE/CLAY/caveat_rules/*.geojson` | queryearth caveat rules (written per lake by CLAY, shown in LIME's Caveats tab) |
 | env `GLHE_OUTPUT_DIR` | Lake folder LIME opens at start-up |
-| env `GLHE_DATA_URL` | GLHE data server CLAY falls back to when a file is not in `LocalData/` (default `https://glhe.venumuddula.com`, `""` = skip; then S3). See `GLHE/CLAY/data_sources.py` |
-| env `GLHE_LAKE_TILES_URL` | Lake vector tiles (PMTiles) drawn on the globe; default the S3 copy, `""` = none |
+| env `GLHE_DATA_URL` | data server CLAY falls back to when a file is not in `LocalData/` (default none; then S3). See `GLHE/CLAY/data_sources.py` |
+| env `GLHE_LAKE_TILES_URL` | Lake vector tiles (PMTiles) drawn on the globe; default none (deploy/run.sh sets `/tiles/...`) |
 
 ---
 
@@ -169,38 +169,31 @@ CLAY writes all outputs to a per-lake directory under the configured output root
 
 ---
 
-## Data distribution strategy — an ongoing design tension
+## Data distribution strategy
 
-This is a core architectural challenge for GLHE. There are three distribution strategies in use, each with trade-offs:
+GLHE does not distribute data. The author switched off public data serving (`/zarr`, `/HydroLAKES`; `GLHE_SERVE_DATA=0`, see `deploy/README.md`) and the S3 bucket is empty. Everyone builds their own `LocalData/` from the original providers, following `docs/source/rebuild_localdata.md`, which lists for every input the source, version, licence and required credit line (also in `GLHE/CLAY/attribution.py` and each lake's `ATTRIBUTION.txt`). The goal of GLHE is to explain how global datasets represent each lake and where each number comes from, so the recipe and the credit lines are part of the product.
 
 | Strategy | Products that use it | Pro | Con |
 |---|---|---|---|
-| **S3 Zarr** (maintainer-hosted) | CRU TS, ERA5-Local | Zero user friction; lazy cloud streaming | Maintainer must convert + upload; can't use for licensed data |
-| **API pull** | ERA5-Land, GloFAS, NWM, DAHITI | No hosting required | Requires user credentials; rate limits |
-| **Local manual** | GLEAM | No redistribution concern | Poor UX; user must know to download |
+| **Local, built by the user** (`LocalData/`) | CRU TS, ERA5 zarr, HydroLAKES, GLEAM | No redistribution concern | User must download and convert (about 14 GB) |
+| **API pull** | ERA5-Land (per lake), GloFAS, NWM, DAHITI | No hosting required | Requires user credentials; rate limits |
 
-### The S3 Zarr pipeline (maintainer workflow)
+### Converting inputs (maintainer workflow)
 
-Template scripts live in `GLHE/CLAY/data_access/aws_zarr_templates/`:
+Template scripts live in `GLHE/CLAY/data_access/aws_zarr_templates/` (the folder name is historical; they write local files):
 
-1. **`netcdf_to_zarr.py`** — Convert raw NetCDF to chunked Zarr locally:
-   - Rechunk to `{time: 10, lat: 100, lon: 100}` (good for spatial subsetting)
-   - Compress with Blosc/zstd (`clevel=3`)
-   - Save with `consolidated=True` for fast metadata reads
-2. **`zarr_to_aws.py`** — Upload the local Zarr store to `s3://glhe/zarr/<product>.zarr`
-
-These scripts are currently hardcoded one-offs. Before adding a new S3-hosted product, generalize them — or run them manually and update `input_data.json` with the new `cloud` path.
-
-### The GLEAM problem
-
-GLEAM's data policy requires each user to download their own copy from gleam.eu — it cannot be legally redistributed on a public S3 bucket. The current workaround (LocalData/ manual placement) is the only safe option unless the user has their own private S3. A future improvement: support a `user_cloud` override field in `input_data.json` so users who convert GLEAM to Zarr and upload to their own bucket can skip the LocalData step.
+1. **`netcdf_to_zarr.py`** converts raw NetCDF to chunked Zarr locally: rechunk to `{time: 10, lat: 100, lon: 100}` (good for spatial subsetting), Blosc/zstd (`clevel=3`), `consolidated=True`.
+2. **`hydrolakes_to_parquet.py`** and **`hydrolakes_to_pmtiles.py`** build the HydroLAKES parquet and the globe's vector tiles.
+3. `zarr_to_aws.py` uploads a store to S3; it is no longer part of the workflow.
 
 ### Why this matters for new data products
 
-When adding a new data source, decide upfront:
-- **Can it be hosted on S3?** → Convert to Zarr, upload, add `"access_code": "local"` + `"cloud": "zarr/..."` to `input_data.json`
-- **Does it have an API?** → Write a DataAccess class that calls the API, add `"access_code": "api"` entry
-- **Licensed / no API?** → Use the GLEAM pattern: LocalData/ + clear docs on where to download
+When adding a new data source, check its licence first and add it to `docs/source/rebuild_localdata.md` (source, licence, credit line, how to obtain, size, conversion command) and to `GLHE/CLAY/attribution.py`:
+- **Gridded p/e product?** Put it under `LocalData/` and add a `GriddedProduct` spec.
+- **Does it have an API?** Write a DataAccess class that calls the API, add an `"access_code": "api"` entry.
+- **Licensed / no API (GLEAM)?** LocalData/ plus clear docs on where to download; never serve it.
+
+Known upstream error: ERA5-Land monthly means for Sep 2022 to Feb 2024 are wrong and will not be replaced by ECMWF; see the rebuild recipe.
 
 ---
 

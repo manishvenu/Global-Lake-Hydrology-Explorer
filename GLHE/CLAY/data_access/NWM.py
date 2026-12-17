@@ -2,6 +2,7 @@ import os
 import fsspec
 import geopandas as gpd
 import numpy as np
+import shapely
 import xarray as xr
 from shapely.geometry import Polygon, Point
 import GLHE
@@ -10,6 +11,28 @@ from GLHE.CALCITE import events, pubsub
 from GLHE.CLAY import helpers, xarray_helpers
 from GLHE.CLAY.data_access import data_access_parent_class
 from GLHE.CLAY.helpers import MVSeries
+
+#: How far (degrees, about 100 m) an NWM lake point may lie outside the lake
+#: polygon and still count as that lake; shorelines are digitised differently.
+POINT_TOLERANCE_DEG = 0.001
+
+
+def lake_point_index(
+    polygon: Polygon, lons, lats, tolerance: float = POINT_TOLERANCE_DEG
+) -> int | None:
+    """Index of the NWM lake point that lies inside ``polygon`` (the one
+    nearest the centroid if several do), or None if none does.
+
+    Only a point inside the lake counts: the nearest point to the centroid
+    can be another water body (e.g. a neighbouring pond), whose flows would
+    then be shown as this lake's.
+    """
+    lons, lats = np.asarray(lons), np.asarray(lats)
+    inside = np.flatnonzero(shapely.contains_xy(polygon.buffer(tolerance), lons, lats))
+    if inside.size == 0:
+        return None
+    c = polygon.centroid
+    return int(inside[np.argmin(np.hypot(lons[inside] - c.x, lats[inside] - c.y))])
 
 
 class NWM(data_access_parent_class.DataAccess):
@@ -34,11 +57,10 @@ class NWM(data_access_parent_class.DataAccess):
         lat = self.verification_lat_long["lat"]
         lon = self.verification_lat_long["lon"]
 
-        # Create a GeoDataFrame with a single point feature
+        # Create a GeoDataFrame with a single point feature. The point is the
+        # store's latitude/longitude in degrees, not in its "proj4" (Lambert) CRS.
         data = {"geometry": [Point(lon, lat)]}
-        gdf = gpd.GeoDataFrame(
-            data, geometry="geometry", crs=self.xarray_dataset.attrs["proj4"]
-        )
+        gdf = gpd.GeoDataFrame(data, geometry="geometry", crs="EPSG:4326")
         output_file = os.path.join(
             GLHE.CLAY.globals.config["DIRECTORIES"]["OUTPUT_DIRECTORY"],
             GLHE.CLAY.globals.config["LAKE_NAME"] + "_NWM_lake_point.shp",
@@ -58,44 +80,41 @@ class NWM(data_access_parent_class.DataAccess):
         return "complete"
 
     def find_lake_id(self, polygon: Polygon) -> int:
-        """Return the NWM feature_id closest to the lake centroid.
+        """Return the feature_id of the NWM lake whose point lies inside the lake.
 
-        Searches the v3 zarr lakeout store's latitude/longitude coordinates.
-        Raises if the closest NWM lake is implausibly far away (lake outside CONUS).
+        Searches the v3 zarr lakeout store's latitude/longitude coordinates
+        (see lake_point_index). Raises if no NWM lake point is inside the lake
+        polygon (lake outside CONUS, or not an NWM lake), so CLAY logs it and
+        writes no NWM series rather than another water body's flows.
         """
         self.logger.info("Starting Lake ID Searcher")
-        centroid_lat = polygon.centroid.y
-        centroid_lon = polygon.centroid.x
-
         ds = xr.open_zarr(
             fsspec.get_mapper(self.BUCKET_URL, anon=True), consolidated=True
         )
         lats = ds.latitude.values
         lons = ds.longitude.values
 
-        dists = np.hypot(lons - centroid_lon, lats - centroid_lat)
-        idx = int(dists.argmin())
+        idx = lake_point_index(polygon, lons, lats)
+        if idx is None:
+            c = polygon.centroid
+            self.logger.warning(
+                "No NWM lake point inside this lake (the nearest is %.4f degrees "
+                "from its centroid); no NWM series for this lake",
+                np.hypot(lons - c.x, lats - c.y).min(),
+            )
+            raise Exception("No NWM lake point inside this lake's polygon")
         closest_lat = float(lats[idx])
         closest_lon = float(lons[idx])
         feature_id = int(ds.feature_id.values[idx])
-
-        self.logger.info(
-            "Closest NWM lake: feature_id=%d at (%.4f, %.4f), dist=%.4f deg",
-            feature_id, closest_lat, closest_lon, dists[idx],
-        )
         self.verification_lat_long["lat"] = closest_lat
         self.verification_lat_long["lon"] = closest_lon
 
-        # 0.5 degrees (~55 km) is generous enough for any lake in the NWM domain;
-        # if we're still this far away the lake is outside CONUS.
-        search_area = polygon.buffer(0.1)
-        if dists[idx] > 0.5 and not search_area.contains(Point(closest_lon, closest_lat)):
-            self.logger.error(
-                "Lake not found in NWM domain — closest point is %.4f degrees away", dists[idx]
-            )
-            raise Exception("NWM Lake not found, and no alternate NWM source exists")
-
-        self.logger.info("Found Lake ID: %d", feature_id)
+        self.logger.info(
+            "Found Lake ID: %d at (%.4f, %.4f), inside the lake",
+            feature_id,
+            closest_lat,
+            closest_lon,
+        )
         return feature_id
 
     def product_driver(self, polygon, debug=False, run_cleanly=False) -> list[MVSeries]:
@@ -168,8 +187,5 @@ class NWM(data_access_parent_class.DataAccess):
         if drop:
             dataset = dataset.drop_vars(drop)
 
-        self.logger.warning(
-            "No verification for if this is the correct lake has been implemented yet. Please implement!"
-        )
         self.logger.info("Finished loading NWM Retrospective Data")
         return dataset

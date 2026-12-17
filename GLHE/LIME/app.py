@@ -25,8 +25,8 @@ import pandas as pd
 import panel as pn
 from panel.io.state import set_curdoc
 
-from GLHE.CLAY import caveats, hydrolakes
-from GLHE.CLAY.globals import SLC_MAPPING_REVERSE_UNITS
+from GLHE.CLAY import attribution, caveats, hydrolakes
+from GLHE.CLAY.globals import SLC_MAPPING_REVERSE_UNITS, config as clay_config
 from GLHE.LIME import catalog, gridded, jobs, public
 from GLHE.LIME.globe import LakeGlobe, lake_tiles_url
 
@@ -72,6 +72,30 @@ def read_geojson(path: Path | None) -> dict:
     import geopandas as gpd
 
     return json.loads(gpd.read_file(path).to_crs(4326).to_json())
+
+
+def folder_in_root(folder, root=None) -> Path | None:
+    """``folder`` resolved, if it is inside the lake output folder ``root``
+    (default: CLAY's), else None. For paths that come from a visitor."""
+    root = Path(root or clay_config["DIRECTORIES"]["LAKE_OUTPUT_FOLDER"])
+    try:
+        folder = Path(folder).expanduser().resolve()
+        return folder if folder.is_relative_to(root.resolve()) else None
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def lake_area_km2(hylak_id) -> float | None:
+    """A lake's area from HydroLAKES, looked up here (the browser's own number
+    cannot be trusted for the public size cap); None if unknown."""
+    try:
+        if not hydrolakes.available():
+            return None
+        info = hydrolakes.lake_index().info(int(hylak_id))
+    except Exception:
+        logger.exception("Could not look up the area of lake %s", hylak_id)
+        return None
+    return info["area_km2"] if info else None
 
 
 def load_lake(folder) -> dict:
@@ -276,7 +300,15 @@ class Lime:
     def main(self) -> list:
         banner = [pn.pane.Alert(public.BANNER, alert_type="warning")]
         top = banner if public.enabled() else []
-        return top + [self.globe, self.layer, self.layer_text, self.title, self.tabs]
+        credit = pn.pane.Markdown(attribution.PAGE_LINE)
+        return top + [
+            self.globe,
+            self.layer,
+            self.layer_text,
+            self.title,
+            self.tabs,
+            credit,
+        ]
 
     def template(self):
         return pn.template.BootstrapTemplate(
@@ -314,6 +346,7 @@ class Lime:
         """Make this lake the one to run; fetch and draw its outline unless
         ``fetch`` is False (a processed lake brings its own)."""
         self.selected = dict(info or {}, hylak_id=int(hylak_id))
+        self.selected["area_km2"] = lake_area_km2(hylak_id)
         self.lake_text.object = describe(self.selected)
         self.update_run_button()
         if not fetch:
@@ -331,7 +364,12 @@ class Lime:
 
     # ---- running CLAY -----------------------------------------------------
     def processed_ids(self) -> set[int]:
-        return {e["hylak_id"] for e in self.catalog if e["hylak_id"] is not None}
+        """Lakes whose CLAY run succeeded for every product; partial runs can be rerun."""
+        return {
+            e["hylak_id"]
+            for e in self.catalog
+            if e["hylak_id"] is not None and e["complete"]
+        }
 
     def update_run_button(self) -> None:
         hylak_id = (self.selected or {}).get("hylak_id")
@@ -377,7 +415,7 @@ class Lime:
         if job.hylak_id is not None:
             self.status_text.object = f"CLAY #{job.hylak_id}: {job.status}"
             self.log.visible = True
-        self.log.value = "\n".join(job.log[-200:])
+        self.log.value = public.redact("\n".join(job.log[-200:]))
         self.update_run_button()
 
         just_finished = self.last_status == "running" and job.status != "running"
@@ -421,9 +459,9 @@ class Lime:
         """Show a processed lake: outline on the globe and the result tabs."""
         try:
             lake = load_lake(folder)
-        except Exception as exc:
+        except Exception:
             logger.exception("Could not open %s", folder)
-            self.title.object = f"Could not open {folder}: {exc}"
+            self.title.object = "Could not open that lake folder."
             return
         self.lake = lake
         self.title.object = f"## {lake['name'].replace('_', ' ')}"
@@ -457,9 +495,11 @@ def _url_arg(name: str) -> str | None:
 
 def build_app(output_dir=None, job=None, root=None):
     """The LIME page. ``template.lime`` is the Lime object behind it."""
-    output_dir = (
-        output_dir or _url_arg("output_dir") or os.environ.get("GLHE_OUTPUT_DIR")
-    )
+    # The address bar is the visitor's: only folders under the lake output
+    # folder (or ``root``) open from it. The argument and env var are the operator's.
+    url_dir = _url_arg("output_dir")
+    url_dir = str(folder_in_root(url_dir, root) or "") if url_dir else None
+    output_dir = output_dir or url_dir or os.environ.get("GLHE_OUTPUT_DIR")
     lime = Lime(output_dir=output_dir, job=job, root=root)
     template = lime.template()
     template.lime = lime

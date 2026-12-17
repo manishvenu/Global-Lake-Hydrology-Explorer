@@ -34,7 +34,7 @@ Then put it online with the Cloudflare Tunnel (see "Custom domain" below).
 
 API keys other than Copernicus go in `~/.config/glhe/secrets.env` (one `KEY=value` per line, `chmod 600`), for example `DAHITI_API_KEY=...` for DAHITI water levels. `run.sh` passes the file to the container if it exists; products whose key is missing are skipped.
 
-Data lives in `~/glhe-data` (override with `GLHE_DATA`). CLAY downloads what is missing into `~/glhe-data/LocalData` on its first run.
+Data lives in `~/glhe-data` (override with `GLHE_DATA`). `~/glhe-data/LocalData` must be filled by hand from the original sources; CLAY does not download it. The recipe is `docs/source/rebuild_localdata.md`.
 
 ## Updating
 
@@ -97,7 +97,7 @@ Tailscale Funnel is no longer used.
 
 ## Where the data lives on this server
 
-Everything CLAY reads is on cnc's disk, so nothing needs S3; the `s3://glhe` copies can be deleted to save money (copied down on 2026-11-23).
+Everything CLAY reads is on cnc's disk. GLHE does not serve this data to anyone and S3 is not used. To rebuild any of it from the original sources, follow `docs/source/rebuild_localdata.md` (sources, licences, credit lines, converter commands).
 
 | What | On cnc | Inside the container | Size |
 |---|---|---|---|
@@ -107,18 +107,33 @@ Everything CLAY reads is on cnc's disk, so nothing needs S3; the `s3://glhe` cop
 | Lake tiles for the globe | `~/glhe-tiles/HydroLAKES_polys_v10.pmtiles` | `/tiles/...` (read-only) | 0.9 GB |
 | CLAY results (one folder per lake) | `~/glhe-data/LakeOutputDirectory/` | `/data/LakeOutputDirectory/` | grows |
 
-CLAY checks `LocalData/` first, so on cnc the server and S3 are never used. `run.sh` mounts `~/glhe-data/LocalData` into the container read-write.
+CLAY checks `LocalData/` first. `run.sh` mounts `~/glhe-data/LocalData` into the container.
 
-**Served to other GLHE installs** (`GLHE_SERVE_DATA=1`, the default; set `GLHE_SERVE_DATA=0` in `~/.config/glhe/deploy.env` to stop). The layout mirrors the old S3 bucket, and CLAY elsewhere reads it automatically (`GLHE/CLAY/data_sources.py`: local, then this server, then S3):
+### Turning off public data serving
 
-| Served at | From |
-|---|---|
-| `https://glhe.venumuddula.com/zarr/<name>.zarr/...` | everything in `~/glhe-data/LocalData/zarr/` |
-| `https://glhe.venumuddula.com/HydroLAKES/HydroLAKES_polys_v10.parquet` | that one file only |
+By default `run.sh` still serves `zarr/` and `HydroLAKES/` publicly under `https://glhe.venumuddula.com/` (`GLHE_SERVE_DATA=1`). The author has decided to stop this. To do it (a documented step; run it when ready):
 
-Only those are served: anything else in `LocalData/` (e.g. GLEAM, which may not be redistributed) stays private, so **never put non-shareable data in `LocalData/zarr/`**. Reading through Cloudflare is slower than local: about 2 s per lake for most HydroLAKES IDs, about 30 s for IDs under about 5,000 (big lakes share a 151 MB row group), and a few seconds for a lake's full ERA5 or CRU TS series.
+```bash
+echo GLHE_SERVE_DATA=0 >> ~/.config/glhe/deploy.env
+cd ~/glhe-deploy && deploy/run.sh --no-build
+curl -sI https://glhe.venumuddula.com/zarr/ERA5.zarr/.zmetadata | head -1   # should no longer be 200
+```
 
-**Back these up** if you care about them: re-creating them means re-downloading from the original sources (HydroLAKES shapefile, CDS for ERA5-Land, CRU) and re-running the converters in `GLHE/CLAY/data_access/aws_zarr_templates/`. `~/glhe-data/s3_copy.py` is the script that copied them down from S3.
+With it off, only the app and the lake tiles are served.
+
+## Backups
+
+The inputs can be rebuilt from their sources (`docs/source/rebuild_localdata.md`), but that is slow, and the ERA5-Land fix for the bad Sep 2022 to Feb 2024 months is expensive to redo. The lake outputs cannot be rebuilt without rerunning CLAY. `deploy/backup_chunks.sh` is a chunked, restartable `rsync` backup of `~/glhe-data/LocalData`, `~/glhe-data/LakeOutputDirectory` and `~/glhe-tiles`: each Zarr variable is copied in small time slabs, a finished chunk is recorded in `DEST/.backup-done`, and the script can be killed or lose its network at any point and simply be run again to resume. Progress goes to `DEST/.backup.log`.
+
+```bash
+# On the server: copy to a Windows drive (WSL path, e.g. D: is /mnt/d)
+deploy/backup_chunks.sh local /mnt/d/glhe-backup
+
+# On another machine: pull from the server over ssh (GLHE_BACKUP_HOST defaults to general@cnc-wsl)
+deploy/backup_chunks.sh remote ~/glhe-backup
+```
+
+It prints `ALL DONE` when every chunk is copied. To resume after an interruption, run the same command again. To make a fresh full copy, delete `DEST/.backup-done`. Keep deploy secrets (`~/.config/glhe`, `~/.cloudflared`) out of ordinary backups, or back them up separately and encrypted.
 
 ## Lake tiles (every lake on the globe)
 
@@ -126,25 +141,9 @@ The globe draws all 1.4 million HydroLAKES lakes from one vector-tile file,
 `HydroLAKES_polys_v10.pmtiles` (~0.9 GB, layer `lakes`). Build it (about 30
 minutes) with `GLHE/CLAY/data_access/aws_zarr_templates/hydrolakes_to_pmtiles.py`.
 
-Where the browser gets it:
-
-- **From this server (current setup):** if `~/glhe-tiles/HydroLAKES_polys_v10.pmtiles`
+The browser gets it from this server: if `~/glhe-tiles/HydroLAKES_polys_v10.pmtiles`
   exists and `GLHE_LAKE_TILES_URL` is not set, `run.sh` mounts just that file
   read-only and the app serves it at `/tiles/HydroLAKES_polys_v10.pmtiles`.
-- **From S3 (better: no load on this server):**
-  1. Upload it next to the parquet file:
-     `aws s3 cp ~/glhe-tiles/HydroLAKES_polys_v10.pmtiles s3://glhe/HydroLAKES/`
-     (or through the S3 website).
-  2. Let the site read it: S3 console → `glhe` → Permissions → CORS, paste
-     ```json
-     [{"AllowedOrigins":["https://glhe.venumuddula.com"],"AllowedMethods":["GET","HEAD"],"AllowedHeaders":["Range","If-Match"],"ExposeHeaders":["ETag","Content-Length","Content-Range"],"MaxAgeSeconds":3000}]
-     ```
-     (add `"http://localhost:5006"` to `AllowedOrigins` for local development).
-  3. Switch the app to it:
-     ```bash
-     echo GLHE_LAKE_TILES_URL=https://glhe.s3.us-east-1.amazonaws.com/HydroLAKES/HydroLAKES_polys_v10.pmtiles >> ~/.config/glhe/deploy.env
-     cd ~/glhe-deploy && deploy/run.sh --no-build
-     ```
 
 Without tiles (or with `GLHE_LAKE_TILES_URL=` empty) the globe works as before:
 clicks look the lake up in HydroLAKES instead.

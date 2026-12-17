@@ -12,13 +12,20 @@ ERA5_ZARR = "zarr/ERA5.zarr"
 
 
 class ERA5_Land(data_access_parent_class.DataAccess):
-    api_client: cdsapi.Client
     xarray_dataset: xr.Dataset
+
+    @property
+    def api_client(self) -> cdsapi.Client:
+        """CDS client, made on first use: it raises without ~/.cdsapirc, which
+        must not stop the run when the data is already local."""
+        if self._api_client is None:
+            self._api_client = cdsapi.Client()
+        return self._api_client
 
     def __init__(self):
         """Initializes the ERA5 Land Data Access class"""
 
-        self.api_client = cdsapi.Client()
+        self._api_client = None
         self.xarray_dataset = None
         self.README_default_information = (
             "Validate this data with the gridded geodata in the zip file"
@@ -191,7 +198,7 @@ class ERA5_Land(data_access_parent_class.DataAccess):
 
         evap_ds, precip_ds = (
             xarray_helpers.spatially_average_xarray_dataset_and_convert(
-                dataset, "e", "tp"
+                dataset, polygon, "e", "tp"
             )
         )
         helpers.clean_up_specific_temporary_files("ERA5Land")
@@ -217,15 +224,7 @@ class ERA5_Land(data_access_parent_class.DataAccess):
             dataset, "ERA5_Land"
         )
         dataset = xarray_helpers.fix_lat_long_names_in_xarray_dataset(dataset)
-        try:
-            dataset = lake_extraction.subset_box(
-                dataset, polygon, 1, long_type_180=True
-            )
-        except ValueError:
-            self.logger.error(
-                "ERA5 Land subset Failed: Polygon is too small for ERA5 Land, trying again with larger polygon"
-            )
-            dataset = lake_extraction.subset_box(dataset, polygon.buffer(0.5), 0)
+        dataset = lake_extraction.subset_box(dataset, polygon, 1)
         dataset = xarray_helpers.fix_weird_units_descriptors_in_xarray_datasets(
             dataset, "e", "m"
         )
@@ -237,7 +236,7 @@ class ERA5_Land(data_access_parent_class.DataAccess):
         dataset = xarray_helpers.convert_xarray_dataset_units(
             dataset, "mm/month", "tp", "e"
         )
-        dataset = xarray_helpers.make_sure_xarray_dataset_is_positive(dataset, "e")
+        dataset = xarray_helpers.flip_sign_of_xarray_dataset_variables(dataset, "e")
         helpers.pickle_var(dataset, dataset.attrs["product_name"])
         return dataset
 

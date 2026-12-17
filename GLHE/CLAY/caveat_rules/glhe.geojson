@@ -97,7 +97,7 @@
         "title": "Lake smaller than one CRU TS grid cell",
         "message": "CRU TS has a 0.5 degree grid (about 55 km at the equator, a cell of up to roughly 3000 km2). For a lake smaller than that, the CRU TS series is a regional value from one or a few cells, not a lake-scale estimate.",
         "level": "info",
-        "instruction": "Read p.CRUTS and e.CRUTS as regional climate; compare them with ERA5-Land rather than treating them as independent lake measurements.",
+        "instruction": "Read p.CRUTS and e.CRUTS-PET as regional climate; compare them with ERA5-Land rather than treating them as independent lake measurements.",
         "dimensions": {"product": ["CRUTS"], "lake_area": {"lt": 3000, "unit": "km2"}},
         "references": [
           {"title": "Harris et al. (2020), Version 4 of the CRU TS monthly high-resolution gridded multivariate climate dataset, Scientific Data", "url": "https://doi.org/10.1038/s41597-020-0453-3"}
@@ -111,10 +111,10 @@
       "time": null,
       "properties": {
         "name": "GLHE/CRUTS002",
-        "title": "e.CRUTS is potential evapotranspiration",
-        "message": "GLHE uses the CRU TS 'pet' variable for evapotranspiration. That is potential evapotranspiration (Penman-Monteith, for a reference crop), not actual evapotranspiration and not open-water lake evaporation, so it is not directly comparable with ERA5-Land total evaporation.",
+        "title": "e.CRUTS-PET is potential evapotranspiration",
+        "message": "The e.CRUTS-PET column is the CRU TS 'pet' variable: potential evapotranspiration (Penman-Monteith, for a reference crop), not actual evapotranspiration and not open-water lake evaporation, so it is not directly comparable with ERA5-Land total evaporation. The water balance leaves it out of E.",
         "level": "warning",
-        "instruction": "Do not difference e.CRUTS against e.ERA5-Land as if both measured the same quantity.",
+        "instruction": "Do not difference e.CRUTS-PET against e.ERA5-Land as if both measured the same quantity.",
         "dimensions": {"product": ["CRUTS"]},
         "references": [
           {"title": "Harris et al. (2020), Version 4 of the CRU TS monthly high-resolution gridded multivariate climate dataset, Scientific Data", "url": "https://doi.org/10.1038/s41597-020-0453-3"}

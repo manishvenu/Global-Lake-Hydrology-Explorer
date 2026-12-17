@@ -88,5 +88,4 @@ class DataAccess(ABC):
         list[MVSeries]
             List of MVSeries objects containing the data
         """
-        pubsub.EventBus.Publish(events.topics["data_product_run_event"])
         pass

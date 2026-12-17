@@ -10,7 +10,7 @@ from GLHE.LIME import app as lime_app
 from GLHE.LIME import jobs, public
 
 FIXTURES = Path(__file__).parent / "fixtures"
-FIXTURE = FIXTURES / "Fixture_Lake"
+FIXTURE = FIXTURES / "999999_Fixture_Lake"
 
 
 @pytest.fixture
@@ -59,7 +59,11 @@ def test_time_limit_stops_job(wait):
     assert any("Time limit reached" in line for line in job.log)
 
 
-def test_app_blocks_processed_and_unknown_size_lakes(public_mode, tmp_path):
+def test_app_blocks_processed_and_unknown_size_lakes(
+    public_mode, tmp_path, monkeypatch
+):
+    areas = {999999: 50.0, 1235: 20.0}
+    monkeypatch.setattr(lime_app, "lake_area_km2", areas.get)
     job = slow_job()
     app = lime_app.build_app(job=job, root=FIXTURES).lime
     app.select_lake(999999, {"hylak_id": 999999, "area_km2": 50.0})  # the fixture lake
@@ -71,7 +75,23 @@ def test_app_blocks_processed_and_unknown_size_lakes(public_mode, tmp_path):
     assert public.BANNER in [getattr(o, "object", None) for o in app.main()]
 
 
-def test_app_cooldown_and_cancel_only_by_starter(public_mode, wait):
+def test_browser_area_is_ignored(public_mode, monkeypatch):
+    monkeypatch.setattr(lime_app, "lake_area_km2", {1235: 5e6}.get)
+    app = lime_app.build_app(job=slow_job(), root=FIXTURES).lime
+    app.select_lake(1235, {"hylak_id": 1235, "area_km2": 1.0})  # browser lies
+    assert app.run_button.disabled and "large" in app.run_button.label
+
+
+def test_redact_hides_secrets(monkeypatch):
+    monkeypatch.setenv("DAHITI_API_KEY", "s3cretvalue")
+    text = "GET https://x/api/v2/list/?api_key=abc123&format=json failed s3cretvalue"
+    out = public.redact(text)
+    assert "abc123" not in out and "s3cretvalue" not in out
+    assert "format=json" in out
+
+
+def test_app_cooldown_and_cancel_only_by_starter(public_mode, wait, monkeypatch):
+    monkeypatch.setattr(lime_app, "lake_area_km2", {1235: 20.0}.get)
     job = slow_job()
     try:
         a = lime_app.build_app(job=job, root=FIXTURES).lime
