@@ -37,7 +37,7 @@
   "GloFAS": {
     "module_name": "GloFAS",
     "class_name": "GloFAS",
-    "run_on_start": true,
+    "run_on_start": false,
     "loaded": false,
     "Product_README": "River discharge from GloFAS v4 ERA5-based reanalysis via CDS API. Uses the same credentials as ERA5-Land (~/.cdsapirc). Requires cfgrib: conda install -c conda-forge cfgrib"
   },
