@@ -9,7 +9,7 @@ from GLHE.LIME import app as lime_app
 from GLHE.LIME import gridded, jobs
 
 FIXTURES = Path(__file__).parent / "fixtures"
-FIXTURE = FIXTURES / "Fixture_Lake"
+FIXTURE = FIXTURES / "999999_Fixture_Lake"
 
 
 def fake_clay(output_dir):

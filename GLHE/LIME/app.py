@@ -331,7 +331,12 @@ class Lime:
 
     # ---- running CLAY -----------------------------------------------------
     def processed_ids(self) -> set[int]:
-        return {e["hylak_id"] for e in self.catalog if e["hylak_id"] is not None}
+        """Lakes whose CLAY run succeeded for every product; partial runs can be rerun."""
+        return {
+            e["hylak_id"]
+            for e in self.catalog
+            if e["hylak_id"] is not None and e["complete"]
+        }
 
     def update_run_button(self) -> None:
         hylak_id = (self.selected or {}).get("hylak_id")

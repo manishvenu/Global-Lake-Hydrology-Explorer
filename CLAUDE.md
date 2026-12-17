@@ -106,7 +106,7 @@ LIME (panel serve GLHE/LIME/app.py, or GLHE.LIME.app.serve(output_dir))
 - Input data (HydroLAKES, `zarr/ERA5.zarr`, `zarr/CRUTS.zarr`) is read by `GLHE/CLAY/data_sources.py` from this machine (`LocalData/`), else the GLHE data server (`https://glhe.venumuddula.com/<path>`, served by the deploy), else S3 (`s3://glhe/<path>`); the relative path is the same on the server and in S3.
 - Caveats belong to CLAY: queryearth rule files in `GLHE/CLAY/caveat_rules/` (`era5-land.geojson` vendored from vizqueryearth, `glhe.geojson` our own), matched by `GLHE/CLAY/caveats.py`. CLAY writes `{lake}_caveats.json` (`CAVEATS_DATA`); LIME recomputes them with the same module so rule edits apply to lakes already run. See `caveat_rules/README.md` to add rules.
 - Public mode (`GLHE_PUBLIC=1`, `public.py`): run time limit, lake size cap, per-visitor cooldown, no reruns of processed lakes, cancel only by the starter, banner, no `/admin`. Deploy details in `deploy/README.md`.
-- Dev data: `tests/LIME/fixtures/Fixture_Lake` is a synthetic CLAY output (regenerate with `make_fixture.py`).
+- Dev data: `tests/LIME/fixtures/999999_Fixture_Lake` is a synthetic CLAY output (regenerate with `make_fixture.py`).
 
 **CALCITE pub/sub** — `OutputFileEvent` fires when CLAY writes a file; `DataProductRunEvent` fires per data product. The event bus is a singleton (`CALCITE/pubsub.py`). Subscribers register by event class name string.
 
