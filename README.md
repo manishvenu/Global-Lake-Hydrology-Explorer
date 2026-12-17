@@ -1,16 +1,13 @@
 # Global Lake Hydrology Explorer (GLHE)
 
-If implemented, the GLHE is a tool for visualizing and forecasting lake hydrology for lakes around the world using global
-precipitation, evapotranspiration, and runoff data. The tool visualizes all components of the water balance and uses a
-small model component to simulate lake water levels. It allows users to select any lake in the world and obtain a
-snapshot of its precipitation, evapotranspiration, and runoff.
+GLHE lets you see how global datasets represent any lake in the world, and what is known to be wrong with each. Pick a lake by its HydroLAKES ID and GLHE averages precipitation, evaporation and runoff from several global products over the lake, puts them side by side, and shows where each number comes from, with the known caveats for that lake. It does not forecast anything and it does not model water levels.
 
 **Disclaimer**: This project is written by a student with limited knowledge in hydrology and programming. Global Lake Hydrology Explorer is a for practice, in-development tool.
 It is not intended to be used for any serious research because it hasn't been validated. Please use it at your own risk.
 
 ## Current Status
 
-- **WARNING:** Haven't implemented comeplete remote file acces so some things are downloaded. The Local Data Folder is not uploaded to GitHub. When you run the code, it downloads the necessary data! Shouldn't take too long!
+- **Data:** GLHE does not distribute its input data. The Local Data folder is not on GitHub, and there is no public download. You build it yourself from the original sources: see the rebuild recipe in `docs/source/rebuild_localdata.md` (sources, licences, credit lines, and the conversion commands). ERA5-Land, CRU TS and HydroLAKES are needed; NWM is read from NOAA's public bucket.
 - **In development:** The tool is currently in development. The current version is a protoype.
 - **Coordinate System:** I don't know what coordinate systems are, but the goal is WCS_1984 for projection.
 - **Package Status:** CLAY is the hard (useful) part. LIME is now a Panel web app for running CLAY and exploring its results; it is new and still being tested on real CLAY output.
@@ -29,7 +26,7 @@ To use Global Lake Hydrology Explorer, please:
    ```
    The `environment.yml` at the repo root handles all dependencies and installs the package in editable mode automatically.
 3. Once the environment is active, it should just run.
-4. **Caveat**: The project also hosts all the data from DropBox. If AWS S3 access is not available, it downloads everything from there. That takes a while through python, so I recommend downloading the "GLHE - Large Data Repository data" from here: https://www.dropbox.com/scl/fo/d9a8t8rs05qjr9dnzdzvw/AOIR2cebgd4tb3u5rjOm4RQ?rlkey=z8pd6py7ec1wwwt0rahae77zb&st=c10pjgqf&dl=0, then extracting it as the "LocalData" folder under GLHE/CLAY. Then, the first run of the code will be like 10 minutes as opposed to 2 hours. After a successful first run, this no longer matters.
+4. **Data**: follow `docs/source/rebuild_localdata.md` to download the inputs and convert them into `GLHE/CLAY/LocalData`. Products whose data is missing are skipped.
 
 ### Usage
 
@@ -38,7 +35,7 @@ Check out sample_script.py! To use the tool in its current form, it's a package,
 You will need your lakes' HYLAK ID, you can find it
 here: https://glhe-fe.projects.earthengine.app/view/globallakehydrologyexplorer. Ignore all the demo links, which only work in a supervised environment, and are basically deprecated now.
 
-Import GLHE, call the CLAY_driver, which will download all the required data the first time, run the CLAY_driver, and then pass the output folder location of CLAY_driver to LIME. You can change the output folder location in GLHE.CLAY.globals!
+Import GLHE, call the CLAY_driver (the data in LocalData must be in place first), and then pass the output folder location of CLAY_driver to LIME. You can change the output folder location in GLHE.CLAY.globals!
 
 #### LIME web app
 
