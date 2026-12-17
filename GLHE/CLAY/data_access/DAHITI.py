@@ -39,6 +39,22 @@ from GLHE.CLAY.helpers import MVSeries
 _API_V2 = "https://dahiti.dgfi.tum.de/api/v2/"
 _API_V1 = "https://dahiti.dgfi.tum.de/api/v1/"
 
+
+def _send(method, url, **kwargs):
+    """``requests.get``/``post`` plus ``raise_for_status``, with errors that never
+    carry the URL: the v2 API key is a query parameter, and exceptions (and so
+    the logs LIME shows to visitors) would otherwise print it."""
+    try:
+        resp = method(url, **kwargs)
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        status = getattr(exc.response, "status_code", None)
+        raise RuntimeError(
+            f"DAHITI request failed ({type(exc).__name__}, HTTP status {status})"
+        ) from None
+    return resp
+
+
 # Closest acceptable DAHITI target distance.  Beyond this the lake is likely
 # outside DAHITI coverage (~55 km at mid-latitudes).
 _MAX_DISTANCE_DEG = 0.5
@@ -162,7 +178,9 @@ class DAHITI(data_access_parent_class.DataAccess):
                 "min_lat": bounds[1] - pad,
                 "max_lat": bounds[3] + pad,
             }
-            resp = requests.get(_API_V2 + "list-targets/", params=params, timeout=30)
+            resp = _send(
+                requests.get, _API_V2 + "list-targets/", params=params, timeout=30
+            )
         else:
             data = {
                 "username": self._username,
@@ -173,9 +191,8 @@ class DAHITI(data_access_parent_class.DataAccess):
                 "min_lat": bounds[1] - pad,
                 "max_lat": bounds[3] + pad,
             }
-            resp = requests.post(_API_V1, data=data, timeout=30)
+            resp = _send(requests.post, _API_V1, data=data, timeout=30)
 
-        resp.raise_for_status()
         targets = resp.json()
 
         if not targets:
@@ -221,8 +238,11 @@ class DAHITI(data_access_parent_class.DataAccess):
                 "dahiti_id": target_id,
                 "format": "json",
             }
-            resp = requests.get(
-                _API_V2 + "download-water-level/", params=params, timeout=60
+            resp = _send(
+                requests.get,
+                _API_V2 + "download-water-level/",
+                params=params,
+                timeout=60,
             )
         else:
             data = {
@@ -231,9 +251,8 @@ class DAHITI(data_access_parent_class.DataAccess):
                 "action": "download-water-level",
                 "dahiti_id": str(target_id),
             }
-            resp = requests.post(_API_V1, data=data, timeout=60)
+            resp = _send(requests.post, _API_V1, data=data, timeout=60)
 
-        resp.raise_for_status()
         raw = resp.json()
 
         records = [
@@ -258,8 +277,11 @@ class DAHITI(data_access_parent_class.DataAccess):
         """
         if self._uses_v2():
             params = {"api_key": self._api_key, "dahiti_id": target_id}
-            resp = requests.get(
-                _API_V2 + "download-hypsometry/", params=params, timeout=60
+            resp = _send(
+                requests.get,
+                _API_V2 + "download-hypsometry/",
+                params=params,
+                timeout=60,
             )
         else:
             data = {
@@ -268,9 +290,8 @@ class DAHITI(data_access_parent_class.DataAccess):
                 "action": "download-hypsometry",
                 "dahiti_id": str(target_id),
             }
-            resp = requests.post(_API_V1, data=data, timeout=60)
+            resp = _send(requests.post, _API_V1, data=data, timeout=60)
 
-        resp.raise_for_status()
         raw = resp.json()
 
         if not raw:

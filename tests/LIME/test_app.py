@@ -1,6 +1,7 @@
 """Tests for the LIME page (GLHE/LIME/app.py), without a browser."""
 
 import sys
+import types
 from pathlib import Path
 
 import panel as pn
@@ -77,6 +78,10 @@ def test_search_then_choose_a_result(monkeypatch):
     monkeypatch.setattr(lime_app.hydrolakes, "available", lambda src=None: True)
     monkeypatch.setattr(lime_app.hydrolakes, "search", lambda text, limit=8: hits)
     monkeypatch.setattr(lime_app.hydrolakes, "get_lake", lambda i: None)
+    # the area shown (and used for the public size cap) comes from the server's
+    # own HydroLAKES index, not from whatever the picker passed in
+    index = types.SimpleNamespace(info=lambda i: hits[0] if i == 67 else None)
+    monkeypatch.setattr(lime_app.hydrolakes, "lake_index", lambda src=None: index)
     page = make_page()
     page.search.value = "great"
     page.on_search()
@@ -110,6 +115,26 @@ def test_run_clay_then_open_the_result(wait):
     page.poll_job()
     assert "working" in page.log.value
     assert page.lake is not None and page.lake["name"] == "Fixture_Lake"
+
+
+def test_url_output_dir_must_be_inside_the_lake_root(tmp_path):
+    assert lime_app.folder_in_root(FIXTURE, FIXTURES) == FIXTURE.resolve()
+    assert lime_app.folder_in_root(tmp_path, FIXTURES) is None
+    assert lime_app.folder_in_root(FIXTURES / ".." / "..", FIXTURES) is None
+    assert lime_app.folder_in_root("<img src=x onerror=alert(1)>", FIXTURES) is None
+
+
+def test_lake_area_comes_from_hydrolakes(monkeypatch):
+    class Index:
+        def info(self, hylak_id):
+            return {"area_km2": 12.5} if hylak_id == 7 else None
+
+    monkeypatch.setattr(lime_app.hydrolakes, "available", lambda: True)
+    monkeypatch.setattr(lime_app.hydrolakes, "lake_index", lambda: Index())
+    assert lime_app.lake_area_km2(7) == 12.5
+    assert lime_app.lake_area_km2(8) is None
+    monkeypatch.setattr(lime_app.hydrolakes, "available", lambda: False)
+    assert lime_app.lake_area_km2(7) is None
 
 
 def test_tiles_url_from_environment(monkeypatch):
