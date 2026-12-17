@@ -34,12 +34,12 @@ class LakeExtraction:
     def create_logger(self) -> None:
         """Creates a logger"""
         self.logger = logging.getLogger(self.__class__.__name__)
+        log_dir = os.path.join(
+            GLHE.CLAY.globals.config["DIRECTORIES"]["TEMP_DIRECTORY"], "logging"
+        )
+        os.makedirs(log_dir, exist_ok=True)  # a fresh checkout has no .temp/
         fh = logging.FileHandler(
-            os.path.join(
-                GLHE.CLAY.globals.config["DIRECTORIES"]["TEMP_DIRECTORY"],
-                "logging",
-                self.__class__.__name__ + "_driver.log",
-            )
+            os.path.join(log_dir, self.__class__.__name__ + "_driver.log")
         )
         fh.setLevel(logging.INFO)
         formatter = logging.Formatter(
