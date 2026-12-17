@@ -2,6 +2,8 @@ import logging
 
 import xarray as xr
 import pint_xarray
+from shapely.geometry import Polygon
+from GLHE.CLAY import lake_extraction
 from GLHE.CLAY.globals import SLC_MAPPING
 from GLHE.CLAY.helpers import MVSeries
 from . import ureg
@@ -69,14 +71,23 @@ def convert_xarray_dataset_to_mvseries(
 
 
 def spatially_average_xarray_dataset_and_convert(
-    dataset: xr.Dataset, *vars: str
+    dataset: xr.Dataset, polygon: Polygon, *vars: str
 ) -> tuple[MVSeries]:
-    """Spatially average xarray data to one value over entire grid
+    """Spatially average xarray data over the lake polygon, one value per time step
+
+    Each grid cell is weighted by the area of the lake inside it
+    (lake_extraction.cell_overlap_weights): cells outside the lake count for
+    nothing, shore cells for their share, and a lake smaller than one cell gets
+    the cell(s) it overlaps. Cells without data (NaN, e.g. sea in ERA5-Land) are
+    skipped and the other weights renormalised. Each MVSeries' spatial_average
+    records how many cells were used and the share of the lake's area they cover.
 
     Parameters
     ----------
     dataset : xr.Dataset
-        The daily xarray dataset to group
+        The gridded dataset, subset around the lake
+    polygon : Polygon
+        The lake polygon
     vars: str
         The variable names to average over
     Returns
@@ -86,12 +97,29 @@ def spatially_average_xarray_dataset_and_convert(
     """
     lat_name = "lat"
     lon_name = "lon"
-    logger.info(
-        "Spatially Averaged the dataset {}".format(dataset.attrs["product_name"])
-    )
+    weights = lake_extraction.cell_overlap_weights(dataset, polygon)
+    lake_area = weights.attrs["lake_area_km2"]
     series_list = []
     for var in vars:
-        pandas_dataset = dataset.mean(dim=[lat_name, lon_name]).get(var).to_series()
+        data = dataset[var].compute()
+        pandas_dataset = data.weighted(weights).mean(dim=[lat_name, lon_name])
+        pandas_dataset = pandas_dataset.to_series()
+        other_dims = [d for d in data.dims if d not in (lat_name, lon_name)]
+        has_data = data.notnull().any(other_dims) if other_dims else data.notnull()
+        used = weights.where(has_data, 0)
+        spatial_average = {
+            "cells": int((used > 0).sum()),
+            "lake_fraction": round(float(used.sum()) / lake_area, 4),
+        }
+        logger.log(
+            logging.INFO if spatial_average["cells"] else logging.WARNING,
+            "Averaged {} {} over the lake: {} cells with data, {:.1%} of it".format(
+                dataset.attrs["product_name"],
+                var,
+                spatial_average["cells"],
+                spatial_average["lake_fraction"],
+            ),
+        )
         metadata_series = MVSeries(
             pandas_dataset,
             ureg.parse_expression(dataset.variables[var].attrs["units"]).units,
@@ -100,6 +128,7 @@ def spatially_average_xarray_dataset_and_convert(
             var,
             dataset[var],
         )
+        metadata_series.spatial_average = spatial_average
         series_list.append(metadata_series)
     return tuple(series_list)
 
@@ -156,22 +185,26 @@ def rename_xarray_units(
 
 
 def group_xarray_dataset_by_month(dataset: xr.Dataset) -> xr.Dataset:
-    """Groups xarray data to monthly values
+    """Groups a rate series (e.g. NWM's hourly m3/s) to monthly MEAN rates.
+
+    Rates must be averaged, not summed: summing hourly m3/s and then converting
+    "m3/s" to m3/month overstated NWM volumes by the number of steps per month
+    (about 730x for hourly data).
 
     Parameters
     ----------
     dataset : xr.Dataset
-        The daily xarray dataset to group
+        The sub-monthly xarray dataset of rates to group
     Returns
     -------
     xarray Dataset
-        xarray with index of year,month added
+        monthly mean rates, indexed by month end
     """
     logger.info(
         "Grouped the dataset {} to monthly values".format(dataset.attrs["product_name"])
     )
 
-    return dataset.resample(time="ME").sum()
+    return dataset.resample(time="ME").mean()
 
 
 def label_xarray_dataset_with_product_name(
