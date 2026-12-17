@@ -191,7 +191,7 @@ class ERA5_Land(data_access_parent_class.DataAccess):
 
         evap_ds, precip_ds = (
             xarray_helpers.spatially_average_xarray_dataset_and_convert(
-                dataset, "e", "tp"
+                dataset, polygon, "e", "tp"
             )
         )
         helpers.clean_up_specific_temporary_files("ERA5Land")
@@ -217,13 +217,7 @@ class ERA5_Land(data_access_parent_class.DataAccess):
             dataset, "ERA5_Land"
         )
         dataset = xarray_helpers.fix_lat_long_names_in_xarray_dataset(dataset)
-        try:
-            dataset = lake_extraction.subset_box(dataset, polygon, 1)
-        except ValueError:
-            self.logger.error(
-                "ERA5 Land subset Failed: Polygon is too small for ERA5 Land, trying again with larger polygon"
-            )
-            dataset = lake_extraction.subset_box(dataset, polygon.buffer(0.5), 0)
+        dataset = lake_extraction.subset_box(dataset, polygon, 1)
         dataset = xarray_helpers.fix_weird_units_descriptors_in_xarray_datasets(
             dataset, "e", "m"
         )

@@ -33,6 +33,9 @@ class MVSeries:
         the name of the variable
     xarray_dataarray : xr.Dataset
         the original xarray dataset - this might be bad
+    spatial_average : dict or None
+        for a gridded product averaged over the lake, the cells used and the share of
+        the lake's area they cover ({"cells": int, "lake_fraction": float})
 
     Methods
     -------
@@ -46,6 +49,7 @@ class MVSeries:
     product_name: str
     variable_name: str
     xarray_dataarray: xr.DataArray
+    spatial_average: dict = None
 
     def __init__(
         self,
