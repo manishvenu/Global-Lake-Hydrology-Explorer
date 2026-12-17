@@ -7,6 +7,7 @@ on:
       - "GLHE/**"
       - "tests/**"
       - "pyproject.toml"
+      - "environment.yml"
       - ".github/workflows/tests.yml"
   pull_request:
     branches: [main]
@@ -18,23 +19,18 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      # The repo's own environment (environment.yml also runs pip install -e .[dev]).
+      - uses: mamba-org/setup-micromamba@v2
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
+          environment-file: environment.yml
+          cache-environment: true
+          cache-downloads: true
 
-      # GLHE uses lazy subpackage imports, so CALCITE can be imported without
-      # CLAY's heavy deps (pandas, xarray, …). CLAY/LIME tests need the full
-      # conda env so only the CALCITE tests run in CI.
-      - name: Install test dependencies
-        run: pip install pytest
-
-      - name: Install GLHE package
-        run: pip install --no-deps -e .
-
-      - name: Run CALCITE unit tests
-        run: pytest tests/test_CALCITE.py --tb=short -v
+      - name: Run the fast tests
+        run: pytest -m "not slow" tests/CLAY tests/LIME tests/test_CALCITE.py --tb=short -v
