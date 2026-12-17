@@ -172,6 +172,7 @@ class TestCRUTSDriver:
 
         evap = next(mv for mv in result if mv.single_letter_code == "e")
         _check(evap, "e", "CRUTS")
+        assert evap.product_name == "CRUTS-PET"  # potential ET, labelled as such
 
     def test_values_are_spatially_averaged(self, tmp_path):
         """All grid cells have the same value so spatial avg must equal that value."""

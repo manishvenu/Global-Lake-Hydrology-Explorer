@@ -462,7 +462,8 @@ def compute_water_balance(dataset: pd.DataFrame) -> None:
 
     Computes:
       - P_mean_mm_month    — ensemble mean of all precipitation products
-      - E_mean_mm_month    — ensemble mean of all evaporation products
+      - E_mean_mm_month    — ensemble mean of all actual evaporation products
+        (potential ET, e.g. e.CRUTS-PET, is a different quantity and is left out)
       - P_minus_E_mm_month — net atmospheric water input to the lake surface
       - Inflow_mean_m3_month — ensemble mean of river inflow (where available)
       - Water_Level_mean_m  — ensemble mean of water surface elevation (where available)
@@ -472,7 +473,8 @@ def compute_water_balance(dataset: pd.DataFrame) -> None:
     available in this pipeline — the two quantities are reported separately.
     """
     p_cols = [c for c in dataset.columns if c.startswith("p.")]
-    e_cols = [c for c in dataset.columns if c.startswith("e.")]
+    pet = GLHE.CLAY.globals.POTENTIAL_ET_SUFFIX  # potential ET is not E
+    e_cols = [c for c in dataset.columns if c.startswith("e.") and not c.endswith(pet)]
     i_cols = [c for c in dataset.columns if c.startswith("i.")]
     l_cols = [c for c in dataset.columns if c.startswith("l.")]
 

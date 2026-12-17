@@ -146,6 +146,21 @@ class TestComputeWaterBalance:
         assert wb["P_mean_mm_month"].mean() == pytest.approx(90.0)
         assert wb["E_mean_mm_month"].mean() == pytest.approx(60.0)
 
+    def test_potential_et_left_out_of_e(self, tmp_path):
+        """CRU TS PET (e.CRUTS-PET) is not actual evaporation: not part of E."""
+        df = pd.DataFrame(
+            {
+                "p.ERA5-Land": [100.0] * 12,
+                "e.ERA5-Land": [60.0] * 12,
+                "e.CRUTS-PET": [200.0] * 12,
+            },
+            index=self._make_idx(),
+        )
+        combined_data_functions.compute_water_balance(df)
+        wb = pd.read_csv(tmp_path / "TestLake_water_balance.csv", index_col=0, parse_dates=True)
+        assert wb["E_mean_mm_month"].mean() == pytest.approx(60.0)
+        assert wb["P_minus_E_mm_month"].mean() == pytest.approx(40.0)
+
     def test_inflow_included_when_present(self, tmp_path):
         df = pd.DataFrame(
             {
