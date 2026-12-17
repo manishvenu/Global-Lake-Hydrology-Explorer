@@ -371,11 +371,19 @@ def write_and_output_LIME_CONFIG(config_information: dict, hylak_id: int) -> Non
     return
 
 
+MIN_TREND_YEARS = 10
+
+
 def compute_trend_statistics(dataset: pd.DataFrame) -> None:
     """Mann-Kendall trend test and Sen's slope for every data column.
 
+    Trends are computed on calendar-year means of complete years only (all 12
+    months present), so the seasonal cycle and gaps don't leak into the trend.
+    ``sen_slope_per_year`` is in the column's own unit per year (e.g. mm/month
+    per year for a monthly precipitation column).  Columns with fewer than
+    ``MIN_TREND_YEARS`` complete years are skipped.
+
     Writes {lake}_trend_stats.csv to the output directory.  Requires scipy.
-    Columns with fewer than 10 valid observations are skipped.
     """
     try:
         from scipy import stats
@@ -386,21 +394,24 @@ def compute_trend_statistics(dataset: pd.DataFrame) -> None:
     rows = []
     for col in dataset.columns:
         series = dataset[col].dropna()
-        if len(series) < 10:
+        months_per_year = series.groupby(series.index.year).count()
+        complete_years = months_per_year[months_per_year == 12].index
+        annual = series[series.index.year.isin(complete_years)]
+        annual = annual.groupby(annual.index.year).mean()
+        if len(annual) < MIN_TREND_YEARS:
             continue
-        x = np.arange(len(series))
-        tau, p_value = stats.kendalltau(x, series.values)
-        slope, intercept, _, _ = stats.theilslopes(series.values, x)
+        years = annual.index.to_numpy(dtype=float)
+        tau, p_value = stats.kendalltau(years, annual.values)
+        slope, intercept, _, _ = stats.theilslopes(annual.values, years)
         rows.append(
             {
                 "variable": col,
-                "n_months": len(series),
+                "n_years": len(annual),
                 "mann_kendall_tau": round(float(tau), 4),
                 "p_value": round(float(p_value), 4),
                 "significant_at_0.05": bool(p_value < 0.05),
                 "trend_direction": "increasing" if tau > 0 else "decreasing",
-                "sen_slope_per_month": round(float(slope), 6),
-                "sen_slope_per_year": round(float(slope) * 12, 4),
+                "sen_slope_per_year": round(float(slope), 6),
             }
         )
 
@@ -423,7 +434,7 @@ def compute_trend_statistics(dataset: pd.DataFrame) -> None:
             GLHE.CLAY.globals.config["LAKE_NAME"] + "_trend_stats.csv",
             out_path,
             ".csv",
-            "Mann-Kendall trend test and Sen's slope for each data variable",
+            "Mann-Kendall trend test and Sen's slope on annual means, per data variable",
             events.TypeOfFileLIME.TREND_STATS_DATA,
         ),
     )

@@ -15,3 +15,23 @@ class TestPubSub:
 
     def publish_event(self):
         pubsub.EventBus.Publish(pubsub.EventBus, events.TestEvent("Test Message"))
+
+
+class TestUnsubscribe:
+    def test_unsubscribe_removes_subscription(self):
+        received = []
+        sub = pubsub.EventBus.Subscribe(
+            pubsub.EventBus, "TestEvent", received.append
+        )
+        pubsub.EventBus.Publish(pubsub.EventBus, events.TestEvent("one"))
+        assert len(received) == 1
+
+        pubsub.EventBus.Unsubscribe(pubsub.EventBus, sub)
+        assert sub not in pubsub.EventBus.topics["TestEvent"]
+        pubsub.EventBus.Publish(pubsub.EventBus, events.TestEvent("two"))
+        assert len(received) == 1
+
+    def test_unsubscribe_twice_is_harmless(self):
+        sub = pubsub.EventBus.Subscribe(pubsub.EventBus, "TestEvent", print)
+        pubsub.EventBus.Unsubscribe(pubsub.EventBus, sub)
+        pubsub.EventBus.Unsubscribe(pubsub.EventBus, sub)

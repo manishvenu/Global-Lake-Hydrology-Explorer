@@ -75,66 +75,22 @@ def check_data_and_download_missing_data_or_files() -> None:
 
 
 def download_for_offline() -> None:
-    """Download all S3 data products to LocalData so CLAY can run without internet.
+    """No longer supported: the S3 bucket is empty.
 
-    Call this once before going offline:
-        from GLHE.CLAY.data_access.data_check import download_for_offline
-        download_for_offline()
+    Input data now lives on the GLHE data server and in ``LocalData/``. To set up
+    a local copy, follow docs/source/rebuild_localdata.md.
     """
-    _LOCAL_DATA_DIR.mkdir(exist_ok=True)
-
-    for product in _load_products():
-        if product["access_code"] != "local":
-            continue
-        local_path = _LOCAL_DATA_DIR / product["local_path"]
-        if local_path.exists():
-            logger.info(f"{product['name']} already cached locally")
-            continue
-        cloud_path = product.get("cloud")
-        if cloud_path is None:
-            logger.info(f"{product['name']} has no cloud copy; skipping")
-            continue
-        logger.info(
-            f"Downloading {product['name']} from s3://{_BUCKET}/{cloud_path} ..."
-        )
-        _download_from_s3(_BUCKET, cloud_path, local_path)
-        logger.info(f"Downloaded {product['name']}")
+    raise RuntimeError(
+        "download_for_offline() no longer works: the s3://glhe bucket is empty. "
+        "Build LocalData/ yourself by following docs/source/rebuild_localdata.md "
+        "(CLAY otherwise reads from the GLHE data server)."
+    )
 
 
 def _load_products() -> list:
     config_path = Path(__file__).parent / "data_access_config" / "input_data.json"
     with open(config_path) as f:
         return json.load(f)["data_products"]
-
-
-def _download_from_s3(bucket: str, s3_path: str, local_path: Path) -> None:
-    """Download a file or directory (zarr store, shapefile folder) from S3."""
-    s3 = boto3.client("s3", config=Config(signature_version=UNSIGNED))
-    prefix = s3_path.rstrip("/") + "/"
-
-    objects = [
-        obj
-        for page in s3.get_paginator("list_objects_v2").paginate(
-            Bucket=bucket, Prefix=prefix
-        )
-        for obj in page.get("Contents", [])
-    ]
-
-    if not objects:
-        # Single file
-        local_path.parent.mkdir(parents=True, exist_ok=True)
-        s3.download_file(bucket, s3_path, str(local_path))
-        return
-
-    logger.info(f"  {len(objects)} files to download")
-    for obj in objects:
-        key = obj["Key"]
-        rel = key[len(prefix) :]
-        if not rel:
-            continue
-        dest = local_path / rel
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        s3.download_file(bucket, key, str(dest))
 
 
 def s3_object_or_folder_exists(bucket_name: str, s3_path: str) -> bool:

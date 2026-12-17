@@ -37,70 +37,78 @@ class TestComputeTrendStatistics:
         idx = pd.date_range("2000-01-01", periods=len(values), freq="MS")
         return pd.DataFrame({col: values}, index=idx)
 
+    def _yearly_ramp(self, n_years=15, step=2.0, seasonal=True):
+        """Monthly values: a seasonal cycle plus `step` per year."""
+        months = np.arange(n_years * 12)
+        cycle = 10 * np.sin(2 * np.pi * months / 12) if seasonal else 0
+        return step * (months // 12) + cycle
+
     def test_increasing_trend_detected(self, tmp_path):
-        rng = np.random.RandomState(42)
-        vals = np.arange(60, dtype=float) + rng.normal(0, 0.05, 60)
-        combined_data_functions.compute_trend_statistics(self._make_df(vals))
+        combined_data_functions.compute_trend_statistics(
+            self._make_df(self._yearly_ramp())
+        )
         out = pd.read_csv(tmp_path / "TestLake_trend_stats.csv")
         assert out.iloc[0]["trend_direction"] == "increasing"
         assert out.iloc[0]["significant_at_0.05"] == True
 
     def test_decreasing_trend_detected(self, tmp_path):
-        vals = np.arange(60, 0, -1, dtype=float)
-        combined_data_functions.compute_trend_statistics(self._make_df(vals))
+        combined_data_functions.compute_trend_statistics(
+            self._make_df(self._yearly_ramp(step=-2.0))
+        )
         out = pd.read_csv(tmp_path / "TestLake_trend_stats.csv")
         assert out.iloc[0]["trend_direction"] == "decreasing"
         assert out.iloc[0]["significant_at_0.05"] == True
 
+    def test_slope_is_per_year_and_ignores_seasonality(self, tmp_path):
+        combined_data_functions.compute_trend_statistics(
+            self._make_df(self._yearly_ramp(step=2.0))
+        )
+        out = pd.read_csv(tmp_path / "TestLake_trend_stats.csv")
+        assert out.iloc[0]["sen_slope_per_year"] == pytest.approx(2.0, rel=1e-3)
+
     def test_short_series_skipped_no_file(self, tmp_path):
-        combined_data_functions.compute_trend_statistics(self._make_df([1.0] * 5))
+        combined_data_functions.compute_trend_statistics(
+            self._make_df(self._yearly_ramp(n_years=5))
+        )
         assert not (tmp_path / "TestLake_trend_stats.csv").exists()
 
-    def test_exactly_ten_obs_not_skipped(self, tmp_path):
+    def test_exactly_ten_years_not_skipped(self, tmp_path):
         combined_data_functions.compute_trend_statistics(
-            self._make_df(list(range(10)))
+            self._make_df(self._yearly_ramp(n_years=10))
         )
         assert (tmp_path / "TestLake_trend_stats.csv").exists()
 
     def test_output_has_expected_columns(self, tmp_path):
-        combined_data_functions.compute_trend_statistics(self._make_df(range(24)))
+        combined_data_functions.compute_trend_statistics(
+            self._make_df(self._yearly_ramp())
+        )
         out = pd.read_csv(tmp_path / "TestLake_trend_stats.csv")
         expected = {
             "variable",
-            "n_months",
+            "n_years",
             "mann_kendall_tau",
             "p_value",
             "significant_at_0.05",
             "trend_direction",
-            "sen_slope_per_month",
             "sen_slope_per_year",
         }
         assert expected.issubset(set(out.columns))
 
-    def test_sen_slope_per_year_is_twelve_times_monthly(self, tmp_path):
-        combined_data_functions.compute_trend_statistics(self._make_df(range(36)))
-        out = pd.read_csv(tmp_path / "TestLake_trend_stats.csv")
-        row = out.iloc[0]
-        assert row["sen_slope_per_year"] == pytest.approx(
-            row["sen_slope_per_month"] * 12, rel=1e-3
-        )
-
     def test_multiple_columns_each_get_a_row(self, tmp_path):
-        idx = pd.date_range("2000-01-01", periods=24, freq="MS")
-        df = pd.DataFrame(
-            {"p.ERA5": np.arange(24), "e.ERA5": np.arange(24, 48)}, index=idx
-        )
+        vals = self._yearly_ramp()
+        idx = pd.date_range("2000-01-01", periods=len(vals), freq="MS")
+        df = pd.DataFrame({"p.ERA5": vals, "e.ERA5": vals + 5}, index=idx)
         combined_data_functions.compute_trend_statistics(df)
         out = pd.read_csv(tmp_path / "TestLake_trend_stats.csv")
         assert len(out) == 2
 
-    def test_n_months_matches_non_null_count(self, tmp_path):
-        vals = [float(i) for i in range(20)]
-        vals[5] = float("nan")
-        vals[10] = float("nan")
+    def test_incomplete_years_are_dropped(self, tmp_path):
+        vals = self._yearly_ramp(n_years=12)
+        vals[5] = float("nan")  # year 2000 incomplete
+        vals[40] = float("nan")  # year 2003 incomplete
         combined_data_functions.compute_trend_statistics(self._make_df(vals))
         out = pd.read_csv(tmp_path / "TestLake_trend_stats.csv")
-        assert out.iloc[0]["n_months"] == 18
+        assert out.iloc[0]["n_years"] == 10
 
 
 # ---------------------------------------------------------------------------
