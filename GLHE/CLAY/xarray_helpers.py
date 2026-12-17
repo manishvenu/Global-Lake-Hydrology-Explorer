@@ -9,28 +9,37 @@ from . import ureg
 logger = logging.getLogger(__name__)
 
 
-def make_sure_xarray_dataset_is_positive(dataset: xr.Dataset, *vars: str) -> xr.Dataset:
+def flip_sign_of_xarray_dataset_variables(
+    dataset: xr.Dataset, *vars: str
+) -> xr.Dataset:
     """
-    This function makes sure that the dataset is positive, if not it makes it positive
+    Returns the variables with their sign flipped (x -> -x), for fluxes whose
+    sign convention is the opposite of GLHE's.
+
+    ERA5 and ERA5-Land evaporation ``e`` is negative when water leaves the
+    surface (evaporation) and positive when it is deposited (condensation,
+    dew, frost). GLHE reports evaporation as positive, so E = -e. Condensation
+    is kept, as negative evaporation, not clipped at 0: it is water the surface
+    gains, so P - E stays a true balance. (Taking abs() would count it as
+    evaporation.)
     Parameters
     ----------
     dataset: xr.Dataset
-        the dataset that needs to be converted to positive
+        the dataset in question
     vars: str
-        the name of the variable to be converted
+        the names of the variables to flip
     Returns
     -------
     xr.Dataset
-        the dataset with all positive values
+        the dataset with those variables negated
     """
     for variable_name in vars:
-        if dataset[variable_name].values.min() < 0:
-            logger.info(
-                "The dataset ({} {}) has negative values, making it positive".format(
-                    dataset.attrs["product_name"], variable_name
-                )
+        logger.info(
+            "Flipping the sign of {} {} (E = -e)".format(
+                dataset.attrs["product_name"], variable_name
             )
-            dataset[variable_name].values = abs(dataset[variable_name].values)
+        )
+        dataset[variable_name].values = -dataset[variable_name].values
     return dataset
 
 
@@ -156,22 +165,26 @@ def rename_xarray_units(
 
 
 def group_xarray_dataset_by_month(dataset: xr.Dataset) -> xr.Dataset:
-    """Groups xarray data to monthly values
+    """Groups a rate series (e.g. NWM's hourly m3/s) to monthly MEAN rates.
+
+    Rates must be averaged, not summed: summing hourly m3/s and then converting
+    "m3/s" to m3/month overstated NWM volumes by the number of steps per month
+    (about 730x for hourly data).
 
     Parameters
     ----------
     dataset : xr.Dataset
-        The daily xarray dataset to group
+        The sub-monthly xarray dataset of rates to group
     Returns
     -------
     xarray Dataset
-        xarray with index of year,month added
+        monthly mean rates, indexed by month end
     """
     logger.info(
         "Grouped the dataset {} to monthly values".format(dataset.attrs["product_name"])
     )
 
-    return dataset.resample(time="ME").sum()
+    return dataset.resample(time="ME").mean()
 
 
 def label_xarray_dataset_with_product_name(
@@ -246,7 +259,12 @@ def convert_xarray_dataset_units(
     dataset: xr.Dataset, output_unit: str, *variable: str
 ) -> xr.Dataset:
     """
-    Converts the units of the dataset to output_unit, mostly to mm/month or cubic meters/month,
+    Converts the units of the dataset to output_unit, mostly to mm/month or cubic meters/month.
+
+    The time steps must be months. A rate per day or per second (ERA5 m/day,
+    CRU TS mm/day, NWM m3/s) becomes a total per calendar month using each
+    month's real number of days (from the "time" or "valid_time" coordinate),
+    not pint's fixed 30.4375-day month, which overstates February by about 9%.
     Parameters
     ----------
     dataset: xr.Dataset
@@ -269,9 +287,18 @@ def convert_xarray_dataset_units(
     dataset = dataset.pint.quantify(
         {"lat": None, "lon": None, "time": None}, unit_registry=ureg
     )
+    output = ureg.parse_units(output_unit)
     for var in variable:
-        if dataset[var].pint.units == ureg.parse_units(output_unit):
+        units = dataset[var].pint.units
+        if units == output:
             continue
+        if "month" in str(output) and "month" not in str(units):
+            time = "time" if "time" in dataset.coords else "valid_time"
+            days = dataset[time].dt.days_in_month
+            # rate per day (or second) x days in this month = total per month
+            dataset[var] = dataset[var] * days.pint.quantify(
+                "day/month", unit_registry=ureg
+            )
         dataset = dataset.pint.to({var: output_unit})
     dataset = dataset.pint.dequantify()
     return dataset

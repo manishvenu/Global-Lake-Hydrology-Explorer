@@ -140,8 +140,9 @@ def test_gridded_product_reads_converts_and_averages(local_data):
     assert series.single_letter_code == "p"
     assert series.product_name == "TestRain"
     assert str(series.unit) == str(ureg.parse_units("mm/month"))
-    # 1 mm/day for a (pint) month of 30.44 days
-    assert series.dataset.iloc[0] == pytest.approx(30.44, rel=0.01)
+    # 1 mm/day for each month's real length (2000 is a leap year)
+    assert series.dataset.iloc[0] == pytest.approx(31.0)
+    assert series.dataset.iloc[1] == pytest.approx(29.0)
     assert series.dataset.index[0] == pd.Timestamp("2000-01-01")
     assert list(series.xarray_dataarray.dims) == ["time", "lat", "lon"]
 
@@ -150,7 +151,7 @@ def test_gridded_product_handles_0_360_longitudes_and_unit_override(local_data):
     write_grid(local_data / "zarr" / "test.zarr", lon_0_360=True, units="weird")
     product = gridded_product.GriddedProduct(spec(units={"precipitation": "mm/day"}))
     (series,) = product.product_driver(LAKE)
-    assert series.dataset.iloc[0] == pytest.approx(30.44, rel=0.01)
+    assert series.dataset.iloc[0] == pytest.approx(31.0)
 
 
 def test_gridded_product_reads_netcdf_files(local_data):
