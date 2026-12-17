@@ -16,7 +16,8 @@
       "product_name": "CRUTS",
       "local_path": "zarr/CRUTS.zarr",
       "cloud": "zarr/CRUTS.zarr",
-      "variables": {"pre": "p", "pet": "e"}
+      "variables": {"pre": "p", "pet": "e"},
+      "potential_et": ["pet"]
     }
   },
   "NWM": {

@@ -20,6 +20,10 @@ SLC_MAPPING_REVERSE_UNITS = {
     "o": "m^3/month",
     "l": "m",
 }
+# Potential evapotranspiration (e.g. CRU TS "pet") keeps the "e" code but its
+# product name ends with this, so its column reads "e.CRUTS-PET" and the water
+# balance leaves it out of E (it is not actual evaporation).
+POTENTIAL_ET_SUFFIX = "-PET"
 SLC_MAPPING = {
     "e": "e",
     "pet": "e",
