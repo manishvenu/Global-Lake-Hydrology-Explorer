@@ -156,22 +156,26 @@ def rename_xarray_units(
 
 
 def group_xarray_dataset_by_month(dataset: xr.Dataset) -> xr.Dataset:
-    """Groups xarray data to monthly values
+    """Groups a rate series (e.g. NWM's hourly m3/s) to monthly MEAN rates.
+
+    Rates must be averaged, not summed: summing hourly m3/s and then converting
+    "m3/s" to m3/month overstated NWM volumes by the number of steps per month
+    (about 730x for hourly data).
 
     Parameters
     ----------
     dataset : xr.Dataset
-        The daily xarray dataset to group
+        The sub-monthly xarray dataset of rates to group
     Returns
     -------
     xarray Dataset
-        xarray with index of year,month added
+        monthly mean rates, indexed by month end
     """
     logger.info(
         "Grouped the dataset {} to monthly values".format(dataset.attrs["product_name"])
     )
 
-    return dataset.resample(time="ME").sum()
+    return dataset.resample(time="ME").mean()
 
 
 def label_xarray_dataset_with_product_name(

@@ -12,13 +12,20 @@ ERA5_ZARR = "zarr/ERA5.zarr"
 
 
 class ERA5_Land(data_access_parent_class.DataAccess):
-    api_client: cdsapi.Client
     xarray_dataset: xr.Dataset
+
+    @property
+    def api_client(self) -> cdsapi.Client:
+        """CDS client, made on first use: it raises without ~/.cdsapirc, which
+        must not stop the run when the data is already local."""
+        if self._api_client is None:
+            self._api_client = cdsapi.Client()
+        return self._api_client
 
     def __init__(self):
         """Initializes the ERA5 Land Data Access class"""
 
-        self.api_client = cdsapi.Client()
+        self._api_client = None
         self.xarray_dataset = None
         self.README_default_information = (
             "Validate this data with the gridded geodata in the zip file"
@@ -218,9 +225,7 @@ class ERA5_Land(data_access_parent_class.DataAccess):
         )
         dataset = xarray_helpers.fix_lat_long_names_in_xarray_dataset(dataset)
         try:
-            dataset = lake_extraction.subset_box(
-                dataset, polygon, 1, long_type_180=True
-            )
+            dataset = lake_extraction.subset_box(dataset, polygon, 1)
         except ValueError:
             self.logger.error(
                 "ERA5 Land subset Failed: Polygon is too small for ERA5 Land, trying again with larger polygon"

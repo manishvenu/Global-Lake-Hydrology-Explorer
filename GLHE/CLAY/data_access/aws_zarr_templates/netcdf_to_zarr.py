@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 import xarray as xr
-import zarr
+from numcodecs import Blosc
 
 # Dimension names that GLHE normalises to lat/lon.
 _DIM_RENAMES = {
@@ -147,15 +147,22 @@ def convert(
 
     encoding = {}
     if compress:
-        compressor = zarr.Blosc(cname="zstd", clevel=3, shuffle=zarr.Blosc.BITSHUFFLE)
-        encoding = {var: {"compressor": compressor} for var in ds.data_vars}
+        compressor = Blosc(cname="zstd", clevel=3, shuffle=Blosc.BITSHUFFLE)
+        encoding = {var: {"compressors": [compressor]} for var in ds.data_vars}
         print("Compression: Blosc/zstd clevel=3 bitshuffle")
     else:
         print("Compression: none (--no-compress)")
 
     print(f"Writing Zarr to: {out} ...")
     write_mode = "w" if overwrite else "w-"
-    ds.to_zarr(str(out), encoding=encoding, consolidated=True, mode=write_mode)
+    # zarr_format=2 + consolidated writes the .zmetadata file that data_sources.py probes
+    ds.to_zarr(
+        str(out),
+        encoding=encoding,
+        consolidated=True,
+        zarr_format=2,
+        mode=write_mode,
+    )
 
     # Report size
     total_bytes = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())

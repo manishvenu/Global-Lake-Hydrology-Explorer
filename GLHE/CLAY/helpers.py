@@ -264,11 +264,11 @@ def setup_output_directory(lake_name: str) -> None:
     )
     if not os.path.exists(full_filepath):
         os.mkdir(full_filepath)
-        os.mkdir(full_filepath + "/save_files")
         logger.info("Made the output directory {}".format(full_filepath))
+    os.makedirs(os.path.join(full_filepath, "save_files"), exist_ok=True)
     GLHE.CLAY.globals.config["DIRECTORIES"]["OUTPUT_DIRECTORY"] = full_filepath
     GLHE.CLAY.globals.config["DIRECTORIES"]["OUTPUT_DIRECTORY_SAVE_FILES"] = (
-        os.path.join(full_filepath, "/save_files")
+        os.path.join(full_filepath, "save_files")
     )
     if GLHE.CLAY.globals.config["LAKE_NAME"] == None:
         logger.warning("There is no lake name set! Don't forget to set that!")
