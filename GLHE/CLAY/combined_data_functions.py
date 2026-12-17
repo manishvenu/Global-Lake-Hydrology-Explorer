@@ -142,6 +142,19 @@ def output_all_compiled_data_to_csv(filename: str, dataset: pd.DataFrame) -> Non
     )
 
 
+def north_up_grid(variable):
+    """
+    A gridded xr.DataArray (lat/lon cell centres) in GeoTIFF row and column order:
+    latitude descending, so row 0 is the northern row, and longitude ascending in
+    -180..180 (0..360 if the grid crosses the antimeridian, so columns stay contiguous)
+    """
+    lon = (variable.lon + 180) % 360 - 180
+    if float(lon.max() - lon.min()) > 180:  # crosses the antimeridian
+        lon = variable.lon % 360
+    variable = variable.assign_coords(lon=lon).sortby("lon")
+    return variable.sortby("lat", ascending=False)
+
+
 def present_mv_series_as_geospatial_at_date_time(
     date: pd.Timestamp, *dss: MVSeries
 ) -> None:
@@ -160,9 +173,9 @@ def present_mv_series_as_geospatial_at_date_time(
     input_files = []
     input_filenames = []
     for counter, mvs in enumerate(dss):
-        variable = mvs.xarray_dataarray
-        lat = variable["lat"].values
-        lon = variable["lon"].values
+        variable = north_up_grid(mvs.xarray_dataarray)
+        lat = variable["lat"].values.astype(float)
+        lon = variable["lon"].values.astype(float)
         filename = (
             mvs.single_letter_code
             + "_"
@@ -178,6 +191,10 @@ def present_mv_series_as_geospatial_at_date_time(
         input_filenames.append(filename)
         width = len(lon)
         height = len(lat)
+        # The coordinates are cell centres: the edges are half a cell beyond them
+        dx = (lon[-1] - lon[0]) / (width - 1) if width > 1 else None
+        dy = (lat[0] - lat[-1]) / (height - 1) if height > 1 else None
+        dx, dy = dx or dy, dy or dx  # a single column or row takes the other's size
 
         try:
             nearest_idx = list(variable.time.values).index(
@@ -198,11 +215,11 @@ def present_mv_series_as_geospatial_at_date_time(
             count=1,
             dtype=variable.dtype,
             crs="EPSG:4326",
-            transform=rasterio.transform.from_bounds(
-                lon.min(), lat.min(), lon.max(), lat.max(), width, height
+            transform=rasterio.transform.from_origin(
+                lon[0] - dx / 2, lat[0] + dy / 2, dx, dy
             ),
         ) as dst:
-            dst.write(variable[nearest_idx], 1)
+            dst.write(variable[nearest_idx].transpose("lat", "lon").values, 1)
 
     zip_file = (
         GLHE.CLAY.globals.config["DIRECTORIES"]["OUTPUT_DIRECTORY"]
