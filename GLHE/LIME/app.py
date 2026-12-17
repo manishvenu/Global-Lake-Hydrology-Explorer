@@ -25,7 +25,7 @@ import pandas as pd
 import panel as pn
 from panel.io.state import set_curdoc
 
-from GLHE.CLAY import caveats, hydrolakes
+from GLHE.CLAY import attribution, caveats, hydrolakes
 from GLHE.CLAY.globals import SLC_MAPPING_REVERSE_UNITS
 from GLHE.LIME import catalog, gridded, jobs, public
 from GLHE.LIME.globe import LakeGlobe, lake_tiles_url
@@ -276,7 +276,15 @@ class Lime:
     def main(self) -> list:
         banner = [pn.pane.Alert(public.BANNER, alert_type="warning")]
         top = banner if public.enabled() else []
-        return top + [self.globe, self.layer, self.layer_text, self.title, self.tabs]
+        credit = pn.pane.Markdown(attribution.PAGE_LINE)
+        return top + [
+            self.globe,
+            self.layer,
+            self.layer_text,
+            self.title,
+            self.tabs,
+            credit,
+        ]
 
     def template(self):
         return pn.template.BootstrapTemplate(

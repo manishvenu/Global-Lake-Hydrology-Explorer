@@ -1,3 +1,4 @@
+import os
 import zipfile
 import logging
 import matplotlib.pyplot as plt
@@ -7,6 +8,7 @@ import rasterio
 import snakemd
 import json
 import GLHE.CLAY.globals
+from GLHE.CLAY import attribution
 from GLHE.CLAY.globals import SLC_MAPPING_REVERSE_UNITS, SLC_MAPPING_REVERSE_NAMES
 from GLHE.CLAY.helpers import MVSeries, clean_up_specific_temporary_files
 from GLHE.CALCITE import pubsub, events
@@ -368,6 +370,9 @@ def write_and_output_LIME_CONFIG(config_information: dict, hylak_id: int) -> Non
     with open(CONFIG_Name, "w") as fp:
         json.dump(ribbit, fp)
     logger.info("Wrote CONFIG file to: " + CONFIG_Name)
+    attribution_name = os.path.join(os.path.dirname(CONFIG_Name), "ATTRIBUTION.txt")
+    with open(attribution_name, "w", encoding="utf-8") as fp:
+        fp.write(attribution.attribution_text())
     return
 
 

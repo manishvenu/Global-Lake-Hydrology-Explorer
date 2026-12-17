@@ -34,12 +34,12 @@ class LakeExtraction:
     def create_logger(self) -> None:
         """Creates a logger"""
         self.logger = logging.getLogger(self.__class__.__name__)
+        log_dir = os.path.join(
+            GLHE.CLAY.globals.config["DIRECTORIES"]["TEMP_DIRECTORY"], "logging"
+        )
+        os.makedirs(log_dir, exist_ok=True)  # a fresh checkout has no .temp/
         fh = logging.FileHandler(
-            os.path.join(
-                GLHE.CLAY.globals.config["DIRECTORIES"]["TEMP_DIRECTORY"],
-                "logging",
-                self.__class__.__name__ + "_driver.log",
-            )
+            os.path.join(log_dir, self.__class__.__name__ + "_driver.log")
         )
         fh.setLevel(logging.INFO)
         formatter = logging.Formatter(
@@ -109,11 +109,15 @@ def extract_watershed_of_lake(polygon: Polygon) -> Polygon:
     return None
 
 
-def subset_box(da: xr.Dataset, poly: Polygon, pad=1, long_type_180=False) -> xr.Dataset:
+def subset_box(da: xr.Dataset, poly: Polygon, pad=1) -> xr.Dataset:
     """FROM ONLINE SOURCE!!!!! Subset an xarray object to the smallest box including the polygon.
     Assuming the polygon is defined as lon/lat and that those are variables in da.
     A mask if first constructed for all grid centers falling within the bounds of the polygon,
     then a padding of {pad} cells is added around it to be sure all points are included.
+
+    The polygon is in [-180,180]. The grid may be in [-180,180] or [0,360]; the polygon
+    bounds are converted to the grid's convention, including boxes that cross 0 on a
+    [0,360] grid (or 180 on a [-180,180] grid).
 
     Parameters
     ----------
@@ -123,8 +127,6 @@ def subset_box(da: xr.Dataset, poly: Polygon, pad=1, long_type_180=False) -> xr.
         The polygon to use for subsetting
     pad : int
         The number of cells to add around the polygon
-    long_type_180 : bool
-        Should we convert from [-180,180] to [0,360]
     Returns
     -------
     xr.Dataset
@@ -139,17 +141,17 @@ def subset_box(da: xr.Dataset, poly: Polygon, pad=1, long_type_180=False) -> xr.
     else:
         min_lon, min_lat, max_lon, max_lat = poly.bounds
 
-    ## Change from [-180,180] to [0,360] ##
-    if long_type_180:
-        min_lon = min_lon + 360
-        max_lon = max_lon + 360
+    ## Put the polygon bounds in the grid's longitude convention ##
+    if float(da.lon.max()) > 180:  # [0,360] grid
+        min_lon, max_lon = min_lon % 360, max_lon % 360
+    else:  # [-180,180] grid
+        min_lon, max_lon = (min_lon + 180) % 360 - 180, (max_lon + 180) % 360 - 180
 
-    mask = (
-        (da.lon >= min_lon)
-        & (da.lon <= max_lon)
-        & (da.lat >= min_lat)
-        & (da.lat <= max_lat)
-    )
+    if min_lon <= max_lon:
+        lon_mask = (da.lon >= min_lon) & (da.lon <= max_lon)
+    else:  # the box crosses the grid's longitude seam
+        lon_mask = (da.lon >= min_lon) | (da.lon <= max_lon)
+    mask = lon_mask & (da.lat >= min_lat) & (da.lat <= max_lat)
 
     if mask.sum() == 0:
         raise ValueError(

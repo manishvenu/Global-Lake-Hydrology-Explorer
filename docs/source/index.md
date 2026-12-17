@@ -13,6 +13,7 @@ This project is under active development!
 :caption: Contents
 
 usage
+rebuild_localdata
 architecture
 products
 organization
