@@ -93,7 +93,7 @@ class GLEAM(data_access_parent_class.DataAccess):
 
         var_name = [v for v in dataset.data_vars][0]
         (evap_ds,) = xarray_helpers.spatially_average_xarray_dataset_and_convert(
-            dataset, var_name
+            dataset, polygon, var_name
         )
         # Force SLC to "e" regardless of variable name
         evap_ds.single_letter_code = "e"
@@ -140,11 +140,7 @@ class GLEAM(data_access_parent_class.DataAccess):
         ds = xarray_helpers.fix_lat_long_names_in_xarray_dataset(ds)
 
         # Clip to lake bounding box (GLEAM uses -180..180 longitudes)
-        try:
-            ds = lake_extraction.subset_box(ds, polygon, 1)
-        except (ValueError, KeyError):
-            self.logger.warning("GLEAM subset failed — trying with buffered polygon")
-            ds = lake_extraction.subset_box(ds, polygon.buffer(0.5), 0)
+        ds = lake_extraction.subset_box(ds, polygon, 1)
 
         # Resample to monthly if data is daily or sub-monthly
         time_step = pd.infer_freq(pd.DatetimeIndex(ds.time.values[:24]))
