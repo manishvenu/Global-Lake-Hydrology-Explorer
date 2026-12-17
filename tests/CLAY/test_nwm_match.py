@@ -67,3 +67,19 @@ def test_find_lake_id_raises_without_a_point_inside(nwm_points):
     other_pond = box(-105.17, 40.03, -105.16, 40.04)  # 0.01 degrees from feature 11
     with pytest.raises(Exception, match="No NWM lake point inside"):
         nwm_points.find_lake_id(other_pond)
+
+
+def test_lake_point_shapefile_is_in_degrees(nwm_points, tmp_path, monkeypatch):
+    """The point file used to carry the store's Lambert CRS, so read back as
+    EPSG:4326 every lake's point landed near (-97, 40)."""
+    import geopandas as gpd
+    import GLHE.CLAY.globals
+
+    config = GLHE.CLAY.globals.config
+    monkeypatch.setitem(config["DIRECTORIES"], "OUTPUT_DIRECTORY", str(tmp_path))
+    monkeypatch.setitem(config, "LAKE_NAME", "Pond")
+    nwm_points.find_lake_id(POND)
+    nwm_points.attach_geodata()
+    shp = gpd.read_file(tmp_path / "Pond_NWM_lake_point.shp").to_crs(4326)
+    point = shp.geometry.iloc[0]
+    assert (point.x, point.y) == pytest.approx((-105.205, 40.035))

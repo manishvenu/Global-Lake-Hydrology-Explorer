@@ -57,11 +57,10 @@ class NWM(data_access_parent_class.DataAccess):
         lat = self.verification_lat_long["lat"]
         lon = self.verification_lat_long["lon"]
 
-        # Create a GeoDataFrame with a single point feature
+        # Create a GeoDataFrame with a single point feature. The point is the
+        # store's latitude/longitude in degrees, not in its "proj4" (Lambert) CRS.
         data = {"geometry": [Point(lon, lat)]}
-        gdf = gpd.GeoDataFrame(
-            data, geometry="geometry", crs=self.xarray_dataset.attrs["proj4"]
-        )
+        gdf = gpd.GeoDataFrame(data, geometry="geometry", crs="EPSG:4326")
         output_file = os.path.join(
             GLHE.CLAY.globals.config["DIRECTORIES"]["OUTPUT_DIRECTORY"],
             GLHE.CLAY.globals.config["LAKE_NAME"] + "_NWM_lake_point.shp",
