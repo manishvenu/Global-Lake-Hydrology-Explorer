@@ -16,7 +16,9 @@ class TestDriver:
         clay_driver = CLAY_driver.CLAY_driver()
         assert clay_driver.lake_polygon == None
 
-    def test_lake_extraction(self):
+    @pytest.mark.slow
+    @pytest.mark.network
+    def test_lake_extraction(self):  # reads HydroLAKES (LocalData or network)
         lake_extraction = GLHE.CLAY.lake_extraction.LakeExtraction()
         Mono_Hylak_ID = 798
         lake_extraction.extract_lake_information(Mono_Hylak_ID)
