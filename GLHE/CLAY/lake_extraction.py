@@ -9,7 +9,6 @@ from GLHE.CLAY import hydrolakes
 from pathlib import Path
 import os
 
-os.environ["AWS_NO_SIGN_REQUEST"] = "YES"
 logger = logging.getLogger(__name__)
 
 

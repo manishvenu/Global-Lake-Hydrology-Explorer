@@ -21,7 +21,7 @@ class EventBus:
             published_event.__class__.__name__
         )  # Use the event's class name as the event type.
         if event_type in self.topics:
-            subscriber_list = self.topics[event_type]
+            subscriber_list = list(self.topics[event_type])
             for subscriber in subscriber_list:
                 subscriber.callback(
                     published_event
@@ -37,7 +37,7 @@ class EventBus:
         :param callback: A function that takes the event as a parameter.
         :return: A Subscription object representing the subscription.
         """
-        new_subscription = Subscription(callback)
+        new_subscription = Subscription(callback, event_type)
         if event_type not in self.topics:
             self.topics[event_type] = (
                 []
@@ -53,14 +53,9 @@ class EventBus:
 
         :param subscription: The subscription object to be removed.
         """
-        event_type = (
-            subscription.callback.__class__.__name__
-        )  # Get the event type from the callback.
-        if event_type in self.topics:
-            self.topics[event_type].remove(
-                subscription
-            )  # Remove the subscription from the event type list.
-
+        subscriptions = self.topics.get(subscription.event_type, [])
+        if subscription in subscriptions:
+            subscriptions.remove(subscription)
         else:
             logger = logging.getLogger(self.__class__.__name__)
             logger.info("Subscription did not exist at this time.")
@@ -74,13 +69,14 @@ class Subscription:
 
     callback: Callable[[Any], None]
 
-    def __init__(self, _callback: Callable[[Any], None]) -> None:
+    def __init__(self, _callback: Callable[[Any], None], event_type: str = "") -> None:
         """
         Initializes the Subscription object.
 
         :param _callback: The callback function that will be called when the event occurs.
         """
         self.callback = _callback
+        self.event_type = event_type
 
     def __del__(self):
         """

@@ -42,7 +42,9 @@ class CLAY_driver:
             pubsub.EventBus, "OutputFileEvent", self.output_file_listener
         )
         pubsub.EventBus.Subscribe(
-            pubsub.EventBus, "OutputFileEvent", self.read_me_data_product_run_listener
+            pubsub.EventBus,
+            "DataProductRunEvent",
+            self.read_me_data_product_run_listener,
         )
 
     def index_datasets(self, *datasets: helpers.MVSeries):
@@ -86,8 +88,8 @@ class CLAY_driver:
         """
         # print("Data Product Message: " + str(message))
         self.read_me_information["Data_Product"][
-            message.file_name
-        ] = message.file_description
+            message.product_name
+        ] = message.product_description
 
     def output_file_listener(self, message: events.OutputFileEvent) -> None:
         """
@@ -229,10 +231,11 @@ class CLAY_driver:
         )
 
     def export_data_product_config(self) -> None:
-        data_products_temp = self.data_products.copy()
-        for key in self.data_products:
-            data_products_temp[key]["object"] = None
-            data_products_temp[key]["output_datasets"] = None
+        # Copy each entry so blanking the objects here doesn't touch the live ones
+        data_products_temp = {
+            key: {**value, "object": None, "output_datasets": None}
+            for key, value in self.data_products.items()
+        }
         output_file_name = (
             GLHE.CLAY.globals.config["DIRECTORIES"]["OUTPUT_DIRECTORY"]
             + "/"

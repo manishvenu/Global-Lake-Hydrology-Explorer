@@ -48,8 +48,15 @@ class GloFAS(data_access_parent_class.DataAccess):
             "Uses the same CDS API credentials as ERA5-Land (~/.cdsapirc). "
             "Register at https://cds.climate.copernicus.eu/"
         )
-        self.api_client = cdsapi.Client()
+        self._api_client = None
         super().__init__()
+
+    @property
+    def api_client(self) -> cdsapi.Client:
+        """CDS client, made on first use (it raises without ~/.cdsapirc)."""
+        if self._api_client is None:
+            self._api_client = cdsapi.Client()
+        return self._api_client
 
     def verify_inputs(self) -> bool:
         self.logger.info("Verifying inputs: GloFAS")
